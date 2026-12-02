@@ -16,13 +16,13 @@ import scripts.config as config
 from scripts import run_pipeline
 from scripts.db import db_utils
 from scripts.transforms import epithet
-from scripts.transforms.scientific_name import (
+from scripts.config import (
     PARSE_STATUS_GENUS_ONLY,
     PARSE_STATUS_MORPHOSPECIES,
     PARSE_STATUS_OK,
     PARSE_STATUS_UNPARSEABLE,
-    QUALIFIER_PATTERN,
 )
+from scripts.transforms.scientific_name import QUALIFIER_PATTERN
 from tests import db_test_support
 
 FINAL_TABLES = [
@@ -50,12 +50,18 @@ STAGE_TO_CLEAN = [
     (config.STG_SPP_TABLE, config.CLN_SPP_TABLE),
     (config.STG_ARBORETUM_CITATIONS_TABLE, config.CLN_ARBORETUM_CITATIONS_TABLE),
     (config.STG_ARBORETUM_SPECIMENS_TABLE, config.CLN_ARBORETUM_SPECIMENS_TABLE),
+    (config.STG_ARBORETUM_INVENTORY_STEMS_TABLE, config.CLN_ARBORETUM_INVENTORY_STEMS_TABLE),
+    (config.STG_ARBORETUM_INVENTORY_FIELD_TABLE, config.CLN_ARBORETUM_INVENTORY_FIELD_TABLE),
+    (config.STG_ARBORETUM_INVENTORY_UPDATED_TABLE, config.CLN_ARBORETUM_INVENTORY_UPDATED_TABLE),
 ]
 
 # Só as fontes cujo clean tem parse_status e needs_review; o SPP ainda não tem
 FLAGGED_CLEAN_TABLES = [
     config.CLN_ARBORETUM_CITATIONS_TABLE,
     config.CLN_ARBORETUM_SPECIMENS_TABLE,
+    config.CLN_ARBORETUM_INVENTORY_STEMS_TABLE,
+    config.CLN_ARBORETUM_INVENTORY_FIELD_TABLE,
+    config.CLN_ARBORETUM_INVENTORY_UPDATED_TABLE,
 ]
 
 # (filho, coluna, pai): cada relação tem FK no schema.sql e consulta de órfãos aqui
@@ -85,6 +91,21 @@ KNOWN_PARSE_STATUSES = {
     PARSE_STATUS_MORPHOSPECIES,
     PARSE_STATUS_UNPARSEABLE,
     config.PARSE_STATUS_TOTAL_ROW,
+    config.PARSE_STATUS_DEAD_TREE,
+    config.PARSE_STATUS_EXTRA_STEM,
+}
+
+# Só o Inventário tem measurement_status; os outros cleans não convertem medida
+MEASURED_CLEAN_TABLES = [
+    config.CLN_ARBORETUM_INVENTORY_STEMS_TABLE,
+    config.CLN_ARBORETUM_INVENTORY_FIELD_TABLE,
+    config.CLN_ARBORETUM_INVENTORY_UPDATED_TABLE,
+]
+
+KNOWN_MEASUREMENT_STATUSES = {
+    config.MEASUREMENT_STATUS_OK,
+    config.MEASUREMENT_STATUS_INVALID_NUMBER,
+    config.MEASUREMENT_STATUS_EXCEL_DATE_SERIAL,
 }
 
 # Comparados após lower(trim()); "NA" não entra porque é código IUCN válido (ADR-0005)
@@ -370,6 +391,44 @@ class TestPipelineInvariants(unittest.TestCase):
                         conn.execute(text(f'SELECT DISTINCT parse_status FROM "{table}"')).scalars()
                     )
                     self.assertLessEqual(statuses, KNOWN_PARSE_STATUSES)
+
+    def test_measurement_status_is_known(self):
+        with self.engine.connect() as conn:
+            for table in MEASURED_CLEAN_TABLES:
+                with self.subTest(table=table):
+                    statuses = set(
+                        conn.execute(text(f'SELECT DISTINCT measurement_status FROM "{table}"')).scalars()
+                    )
+                    self.assertTrue(statuses)
+                    self.assertLessEqual(statuses, KNOWN_MEASUREMENT_STATUSES)
+
+    def test_measurement_problem_needs_review(self):
+        with self.engine.connect() as conn:
+            for table in MEASURED_CLEAN_TABLES:
+                with self.subTest(table=table):
+                    unflagged = _scalar(
+                        conn,
+                        f'SELECT count(*) FROM "{table}" '
+                        f"WHERE measurement_status <> :ok AND needs_review IS NOT TRUE",
+                        ok=config.MEASUREMENT_STATUS_OK,
+                    )
+                    self.assertEqual(unflagged, 0)
+
+    def test_inventory_markers_are_not_flagged_by_themselves(self):
+        # Árvore morta, fuste extra e linha de totais não são pendência de identificação;
+        # só uma medida que não virou número sinaliza essas linhas
+        markers = [config.PARSE_STATUS_DEAD_TREE, config.PARSE_STATUS_EXTRA_STEM, config.PARSE_STATUS_TOTAL_ROW]
+        with self.engine.connect() as conn:
+            for table in MEASURED_CLEAN_TABLES:
+                with self.subTest(table=table):
+                    flagged = _scalar(
+                        conn,
+                        f'SELECT count(*) FROM "{table}" WHERE parse_status = ANY(:markers) '
+                        f"AND measurement_status = :ok AND needs_review IS NOT FALSE",
+                        markers=markers,
+                        ok=config.MEASUREMENT_STATUS_OK,
+                    )
+                    self.assertEqual(flagged, 0)
 
     def test_unparseable_needs_review(self):
         unparseable_total = 0
