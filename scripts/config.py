@@ -153,6 +153,12 @@ STG_ARBORETUM_INVENTORY_STEMS_TABLE = "stg_arboretum_inventory_stems"
 STG_ARBORETUM_INVENTORY_FIELD_TABLE = "stg_arboretum_inventory_field"
 STG_ARBORETUM_INVENTORY_UPDATED_TABLE = "stg_arboretum_inventory_updated"
 
+# parse_status do nome científico (scripts/transforms/scientific_name.py)
+PARSE_STATUS_OK = "ok"
+PARSE_STATUS_GENUS_ONLY = "genus_only"
+PARSE_STATUS_MORPHOSPECIES = "morphospecies"
+PARSE_STATUS_UNPARSEABLE = "unparseable"
+
 # Citações do arboreto: linhas de totais
 PARSE_STATUS_TOTAL_ROW = "total_row"
 ARBORETUM_CITATION_COL_FAMILY_RAW = "family_raw"
