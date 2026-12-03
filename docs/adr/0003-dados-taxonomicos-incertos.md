@@ -4,7 +4,7 @@
 **Status:** Aprovado
 **Autor(es):** Davidson
 **Relação com outras decisões:**
-- Complementado pelo **ADR-0012**: linhas em branco que correspondem a somatórios de controle de Citações são `total_row` (`needs_review = False`), enquanto linhas ininteligíveis sem justificativa permanecem como `unparseable` (`needs_review = True`).
+- Complementado pelo **ADR-0012**: linhas em branco que correspondem a somatórios de controle de Citações são `total_row` (`needs_review = False`), enquanto linhas ininteligíveis sem justificativa permanecem como `unparseable` (`needs_review = True`). *(Nota de revisão)* A linha de soma da aba Atualizada do Inventário do arboreto também recebe `total_row` (`needs_review = False`).
 
 ---
 
@@ -30,10 +30,10 @@ Todos os registros são preservados na camada clean e integrados na dimensão de
 *(Nota de revisão, 18/11/2026)* A Decisão original criava a espécie `"Unparseable [aba#linha]"` para nomes não interpretáveis. Hoje nenhuma espécie é criada nesse caso: o load de Citações pula a linha e o de Espécimes grava a ocorrência com `id_species = NULL` (ADR-0008 e ADR-0012 §3). O texto da Decisão acima foi reescrito para refletir o comportamento atual.
 
 As sinalizações ocorrem na camada clean por meio das colunas de controle:
-- `parse_status`: assume `genus_only`, `morphospecies` ou `unparseable` (além de `ok`).
+- `parse_status`: assume `genus_only`, `morphospecies` ou `unparseable` (além de `ok`). *(Nota de revisão)* No Inventário do arboreto, assume também `dead_tree`, `extra_stem` e `total_row`.
 - `reconcile_across_sources`: assume `True` para gênero-só e `False` para morfo-espécie e unparseable.
-- `needs_review`: assume `False` para `ok`, `genus_only` e `morphospecies` (casos legítimos e esperados no arboreto), e `True` para `unparseable` (exigindo conferência humana com os botânicos).
-- **Exceção em Citações (quantidade):** quantidade inválida ou ausente (`quantity IS NULL` depois do `TRY_CAST` em `clean_arboretum_citations.sql`) **não** muda o `parse_status` do nome científico; ela só marca `needs_review = True`.
+- `needs_review`: assume `False` para `ok`, `genus_only` e `morphospecies` (casos legítimos e esperados no arboreto), e `True` para `unparseable` (exigindo conferência humana com os botânicos). *(Nota de revisão)* Também ficam com `needs_review = False`: `total_row` (Citações e Inventário), `dead_tree` e `extra_stem` (Inventário), quando não há problema de medida.
+- **Exceção em Citações (quantidade):** quantidade inválida ou ausente (`quantity IS NULL` depois do `TRY_CAST` em `clean_arboretum_citations.sql`) **não** muda o `parse_status` do nome científico; ela só marca `needs_review = True`. *(Nota de revisão)* No Inventário do arboreto, problema de medida ou coordenada vai em `measurement_status` (`invalid_number` ou `excel_date_serial`) e liga `needs_review = True`, sem mudar o `parse_status` do nome.
 - **Limitação conhecida no gênero-só com autor:** o gênero-só do SPP leva o `author` da coluna própria na chave de `species`, enquanto no arboreto `scientific_name.py` (`_GENUS_ONLY_RE` e `_GENUS_SP_RE`) deixa `author = None`. Se o mesmo gênero vier das duas fontes, ele vira duas linhas em `species`, contra a reconciliação deste ADR; nenhum dado atual dispara esse caso (registrado no **ADR-0015**).
 
 ## Alternativas consideradas
@@ -57,7 +57,7 @@ As sinalizações ocorrem na camada clean por meio das colunas de controle:
 - Registros `unparseable` geram alertas em `needs_review = True`, requerendo acompanhamento botânico.
 
 **Impacto no código existente:**
-- Afeta `transforms/scientific_name.py`, `clean_arboretum_citations.py`, `clean_arboretum_specimens.py`, `load/taxonomy.py`, `load_arboretum_citations.py` e `load_arboretum_specimens.py`.
+- Afeta `transforms/scientific_name.py`, `clean_arboretum_citations.py`, `clean_arboretum_specimens.py`, `clean_arboretum_inventory.py`, `load/taxonomy.py`, `load_arboretum_citations.py` e `load_arboretum_specimens.py`.
 
 ## Referências
 
