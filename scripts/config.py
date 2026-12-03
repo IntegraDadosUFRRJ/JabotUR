@@ -152,10 +152,34 @@ CLN_ARBORETUM_SPECIMENS_TABLE = "cln_arboretum_specimens"
 STG_ARBORETUM_INVENTORY_STEMS_TABLE = "stg_arboretum_inventory_stems"
 STG_ARBORETUM_INVENTORY_FIELD_TABLE = "stg_arboretum_inventory_field"
 STG_ARBORETUM_INVENTORY_UPDATED_TABLE = "stg_arboretum_inventory_updated"
+CLN_ARBORETUM_INVENTORY_STEMS_TABLE = "cln_arboretum_inventory_stems"
+CLN_ARBORETUM_INVENTORY_FIELD_TABLE = "cln_arboretum_inventory_field"
+CLN_ARBORETUM_INVENTORY_UPDATED_TABLE = "cln_arboretum_inventory_updated"
+
+# parse_status do nome científico (scripts/transforms/scientific_name.py)
+PARSE_STATUS_OK = "ok"
+PARSE_STATUS_GENUS_ONLY = "genus_only"
+PARSE_STATUS_MORPHOSPECIES = "morphospecies"
+PARSE_STATUS_UNPARSEABLE = "unparseable"
 
 # Citações do arboreto: linhas de totais
 PARSE_STATUS_TOTAL_ROW = "total_row"
 ARBORETUM_CITATION_COL_FAMILY_RAW = "family_raw"
+
+# Inventário do arboreto: árvore morta (sem espécie) e fuste extra da Atualizada
+# (linha sem Número nem nome, que pertence à árvore anterior)
+PARSE_STATUS_DEAD_TREE = "dead_tree"
+PARSE_STATUS_EXTRA_STEM = "extra_stem"
+# Texto que marca a árvore morta nas colunas de nome, comparado com lower(trim())
+ARBORETUM_INVENTORY_DEAD_TREE_MARKER = "morta"
+
+# Inventário do arboreto: resultado da conversão das medidas e coordenadas em número
+MEASUREMENT_STATUS_OK = "ok"
+MEASUREMENT_STATUS_INVALID_NUMBER = "invalid_number"
+MEASUREMENT_STATUS_EXCEL_DATE_SERIAL = "excel_date_serial"
+# Célula de data chega ao staging como o serial do Excel; numa coluna de altura, um inteiro
+# a partir deste valor é serial, porque não é altura de árvore nem em metros nem em centímetros
+ARBORETUM_INVENTORY_HEIGHT_EXCEL_SERIAL_MIN = 10000
 
 # Colunas de linhagem que o staging grava em toda fonte
 SOURCE_FILE_COL = "_source_file"
@@ -167,6 +191,7 @@ SOURCE_ROW_COL = "_source_row"
 ARBORETUM_CITATIONS_SOURCE_ORDER = [SOURCE_FILE_COL, SOURCE_SHEET_COL, SOURCE_ROW_COL]
 ARBORETUM_SPECIMENS_SOURCE_ORDER = [SOURCE_FILE_COL, SOURCE_SHEET_COL, SOURCE_ROW_COL]
 SPP_SOURCE_ORDER = [SOURCE_FILE_COL, SOURCE_ROW_COL]
+ARBORETUM_INVENTORY_SOURCE_ORDER = [SOURCE_FILE_COL, SOURCE_SHEET_COL, SOURCE_ROW_COL]
 
 # === Nomes das tabelas finais normalizadas ===
 TB_PHYLUM = "phylum"

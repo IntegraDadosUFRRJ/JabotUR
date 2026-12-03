@@ -6,12 +6,15 @@ Parser para o campo "Espécie" das planilhas do arboreto, que vem como uma
 
 import re
 
+# Os status moram no config.py; o import também os mantém disponíveis por este módulo,
+# de onde os cleans e os testes já os importam
+from scripts.config import (
+    PARSE_STATUS_GENUS_ONLY,
+    PARSE_STATUS_MORPHOSPECIES,
+    PARSE_STATUS_OK,
+    PARSE_STATUS_UNPARSEABLE,
+)
 from scripts.transforms.missing import is_missing
-
-PARSE_STATUS_OK = "ok"
-PARSE_STATUS_GENUS_ONLY = "genus_only"
-PARSE_STATUS_MORPHOSPECIES = "morphospecies"
-PARSE_STATUS_UNPARSEABLE = "unparseable"
 
 # Público porque o epíteto do SPP (epithet.py) separa o qualificador com a mesma regra
 QUALIFIER_PATTERN = r"(?:cf\.?|aff\.?)"
