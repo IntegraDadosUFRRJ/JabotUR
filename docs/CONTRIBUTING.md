@@ -87,7 +87,10 @@ POSTGRES_DB=jabotur_test python -m unittest discover -s tests
   descritivo (ex.: `populate_normalized_tables()`), pra dar pra saber pelo
   traceback qual etapa falhou.
 - **SQL dos cleans em arquivo `.sql` ao lado do script**
-  (`scripts/clean/clean_<fonte>.sql`), com cabeçalho de comentário descrevendo
+  (`scripts/clean/clean_<fonte>.sql`; numa fonte com abas de colunas diferentes,
+  um `.sql` por aba, `clean_<fonte>_<aba>.sql`, mais um `.sql` de macros comuns,
+  como no Inventário: `clean_arboretum_inventory_{stems,field,updated}.sql` e
+  `clean_arboretum_inventory_measures.sql`), com cabeçalho de comentário descrevendo
   as CTEs e os placeholders preenchidos por `str.format` a partir de
   `config.py`. Os arquivos `.sql` (`scripts/db/schema.sql` e
   `scripts/clean/*.sql`) ficam declarados em `[tool.setuptools.package-data]`
