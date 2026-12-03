@@ -9,7 +9,8 @@
 --   parsed:     nome científico de Gênero + Epíteto pelo parser Python registrado no DuckDB,
 --               e o marcador de árvore morta;
 --   statused:   parse_status final (dead_tree vence o status do parser);
---   SELECT final: árvore morta fica sem família, gênero, epíteto e nome normalizado (o
+--   SELECT final: árvore morta fica sem família e sem nada que o parser tirou do nome
+--               (gênero, epíteto, infraespecífico, autor, qualificador e nome normalizado: o
 --               marcador não é nome; name_raw guarda o Gênero + Epíteto que o parser recebeu);
 --               needs_review para status de nome fora da lista aceita ou medida/coordenada que não virou número.
 --
@@ -73,9 +74,9 @@ SELECT
     CASE WHEN is_dead_tree THEN NULL ELSE family_input END AS family,
     CASE WHEN is_dead_tree THEN NULL ELSE name.genus END AS genus,
     CASE WHEN is_dead_tree THEN NULL ELSE name.epithet END AS epithet,
-    name.infraspecific AS infraspecific,
-    name.author AS author,
-    name.identification_qualifier AS identification_qualifier,
+    CASE WHEN is_dead_tree THEN NULL ELSE name.infraspecific END AS infraspecific,
+    CASE WHEN is_dead_tree THEN NULL ELSE name.author END AS author,
+    CASE WHEN is_dead_tree THEN NULL ELSE name.identification_qualifier END AS identification_qualifier,
     name.name_raw AS name_raw,
     CASE WHEN is_dead_tree THEN NULL ELSE name.name_normalized END AS name_normalized,
     parse_status,

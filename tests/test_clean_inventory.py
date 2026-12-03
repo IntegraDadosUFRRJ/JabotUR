@@ -303,6 +303,18 @@ class NameAndStatusTests(unittest.TestCase):
         # O marcador não vira nome normalizado, mas o que veio da planilha fica em name_raw
         self.assertEqual(self.stems["3"]["name_raw"], "Morta")
 
+    def test_dead_tree_with_more_text_drops_every_parsed_name_field(self):
+        # Com texto depois do marcador, o parser tira epíteto, qualificador, infraespecífico e
+        # autor de "Morta cf. seca var. baixa Mart."; nada disso é nome, então nada fica
+        row = _by_row(_transform_rows(STEMS, [
+            _row(STEMS, 2, number="59", family="Morta", genus="Morta", epithet="cf. seca var. baixa Mart.", gbh="20"),
+        ]))["2"]
+        self.assertEqual(row["parse_status"], config.PARSE_STATUS_DEAD_TREE)
+        parsed = ("family", "genus", "epithet", "infraspecific", "author", "identification_qualifier", "name_normalized")
+        self.assertEqual({col: row[col] for col in parsed}, dict.fromkeys(parsed))
+        self.assertEqual(row["name_raw"], "Morta cf. seca var. baixa Mart.")
+        self.assertFalse(row["needs_review"])
+
     def test_unparseable_name_needs_review(self):
         row = self.stems["9"]
         self.assertEqual(row["parse_status"], config.PARSE_STATUS_UNPARSEABLE)
