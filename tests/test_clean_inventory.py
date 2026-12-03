@@ -356,6 +356,32 @@ class NameAndStatusTests(unittest.TestCase):
             log.getvalue(),
         )
 
+    def test_zero_remark_before_any_numeric_remark_is_not_a_total_row(self):
+        # A soma vazia vale 0: sem a exigência de um remark numérico anterior, este '0' no
+        # topo da aba passaria por linha de totais
+        rows = [
+            _row(UPDATED, 2, remark="0"),
+            _row(UPDATED, 3, number="70", genus="Inga", epithet="vera", gbh="30", remark="1"),
+            _row(UPDATED, 4, number="71", genus="Inga", epithet="vera", gbh="22", remark="1"),
+            _row(UPDATED, 5, remark="2"),
+        ]
+        log = io.StringIO()
+        with contextlib.redirect_stdout(log):
+            out = _by_row(_transform_rows(UPDATED, rows))
+        self.assertEqual(len(out), len(rows))
+        row = out["2"]
+        self.assertEqual(row["remark"], "0")
+        self.assertEqual(row["parse_status"], config.PARSE_STATUS_UNPARSEABLE)
+        self.assertTrue(row["needs_review"])
+        self.assertIn(
+            f"aba 'Aba' linha 2: nenhuma Observação numérica antes dela, não há soma a conferir "
+            f"(achei 0); mantida como {config.PARSE_STATUS_UNPARSEABLE}.",
+            log.getvalue(),
+        )
+        # a linha de totais de verdade, depois de remarks numéricos, continua total_row
+        self.assertEqual(out["5"]["parse_status"], config.PARSE_STATUS_TOTAL_ROW)
+        self.assertFalse(out["5"]["needs_review"])
+
     def test_sheet_without_total_row_is_logged(self):
         log = io.StringIO()
         with contextlib.redirect_stdout(log):

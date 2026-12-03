@@ -154,18 +154,24 @@ def _log_control_sum(con: duckdb.DuckDBPyConnection, sheet: InventorySheet) -> N
     ).fetchall()
     candidates = con.execute(
         f"SELECT {origin}, {config.SOURCE_ROW_COL}, remark_value, previous_remark_sum, "
-        f"is_total_row, parse_status FROM ({full}) WHERE is_remark_only ORDER BY rn"
+        f"previous_remark_count, is_total_row, parse_status FROM ({full}) WHERE is_remark_only ORDER BY rn"
     ).fetchall()
     for source_file, sheet_name in sheets:
         rows = [row for row in candidates if row[:2] == (source_file, sheet_name)]
         if not rows:
             print(f"[clean_arboretum_inventory] aba '{sheet_name}': sem linha de totais.")
             continue
-        for _, _, row_number, found, expected, is_total_row, parse_status in rows:
+        for _, _, row_number, found, expected, previous_count, is_total_row, parse_status in rows:
             if is_total_row:
                 print(
                     f"[clean_arboretum_inventory] aba '{sheet_name}' linha {row_number}: "
                     f"soma de controle conferiu ({found:g} == {expected:g})."
+                )
+            elif previous_count == 0:
+                print(
+                    f"[clean_arboretum_inventory] aba '{sheet_name}' linha {row_number}: "
+                    f"nenhuma Observação numérica antes dela, não há soma a conferir (achei {found:g}); "
+                    f"mantida como {parse_status}."
                 )
             else:
                 print(

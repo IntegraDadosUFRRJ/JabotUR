@@ -9,11 +9,14 @@
 --               como número, para a soma de controle;
 --   summed:     previous_remark_sum = soma dos remark numéricos das linhas ANTERIORES da
 --               mesma aba, com ORDER BY explícito pela linha inteira (NULL conta como 0);
+--               previous_remark_count = quantos remark numéricos vieram antes, na mesma janela;
 --   remark_only: is_remark_only = linha só com remark numérico (candidata a linha de totais);
 --   flagged:    is_total_row = candidata igual à soma anterior da aba (a linha de =SUM() da
---               coluna Observação; mesma regra das linhas de totais de Citações, ADR-0012).
---               Se a soma não bate, a linha não é de totais e cai no status do parser (sem
---               nome: unparseable, com needs_review);
+--               coluna Observação; mesma regra das linhas de totais de Citações, ADR-0012),
+--               com pelo menos um remark numérico antes dela: a soma vazia vale 0 e faria um
+--               remark '0' no topo da aba passar por linha de totais.
+--               Se a soma não bate ou não há o que somar, a linha não é de totais e cai no
+--               status do parser (sem nome: unparseable, com needs_review);
 --               is_extra_stem = sem Número, sem família, gênero e epíteto, com CAP: fuste
 --               da árvore anterior, não pendência de identificação;
 --   parsed:     nome científico de Gênero + Epíteto pelo parser Python registrado no DuckDB,
@@ -66,7 +69,12 @@ summed AS (
                 ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
             ),
             0
-        ) AS previous_remark_sum
+        ) AS previous_remark_sum,
+        count(remark_value) OVER (
+            PARTITION BY {source_file}, {source_sheet}
+            ORDER BY source_row_number
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+        ) AS previous_remark_count
     FROM normalized
 ),
 remark_only AS (
@@ -84,7 +92,8 @@ remark_only AS (
 flagged AS (
     SELECT
         *,
-        is_remark_only AND remark_value = previous_remark_sum AS is_total_row,
+        is_remark_only AND previous_remark_count > 0 AND remark_value = previous_remark_sum
+            AS is_total_row,
         coalesce(
             number IS NULL AND family_input IS NULL AND genus_input IS NULL
             AND epithet_input IS NULL AND has_gbh,
@@ -143,6 +152,7 @@ SELECT
     remark,
     remark_value,
     previous_remark_sum,
+    previous_remark_count,
     is_remark_only,
     is_total_row,
     measurement_status,
