@@ -14,7 +14,7 @@ import scripts.config as config
 from scripts.clean import clean_spp_bryophytes, clean_arboretum_citations, clean_arboretum_specimens
 from scripts.db import db_utils
 from scripts.db.init_postgres import init_postgres
-from scripts.load import load_spp_bryophytes, load_arboretum_citations, load_arboretum_specimens
+from scripts.load import lineage, load_spp_bryophytes, load_arboretum_citations, load_arboretum_specimens, taxonomy
 from scripts.staging import stage_spp_bryophytes, stage_arboretum_citations, stage_arboretum_specimens
 from tests import db_test_support
 
@@ -93,6 +93,20 @@ class TestReadsUseSheetOrder(unittest.TestCase):
             config.CLN_ARBORETUM_SPECIMENS_TABLE,
             order_by=config.ARBORETUM_SPECIMENS_SOURCE_ORDER,
         )
+
+    def test_bridge_reads_order_by_primary_key(self):
+        # A ponte não tem id: sem order_by o read_rows devolveria a ordem física
+        bridges = (
+            (config.TB_OCCURRENCE_LINEAGE, "id_occurrence"),
+            (config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE, "id_bibliographic_citation"),
+        )
+        for bridge_table, fact_column in bridges:
+            with self.subTest(bridge=bridge_table):
+                with mock.patch.object(taxonomy, "read_rows", return_value=[]) as fake_read:
+                    lineage.load_fact_ids_by_lineage(mock.Mock(), bridge_table, fact_column)
+                fake_read.assert_called_once_with(
+                    mock.ANY, bridge_table, order_by=[fact_column, "id_lineage"]
+                )
 
     def test_clean_specimens_reads_staging_by_source_columns(self):
         with mock.patch.object(clean_arboretum_specimens, "read_table") as fake_read:

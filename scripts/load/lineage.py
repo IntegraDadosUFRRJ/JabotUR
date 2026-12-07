@@ -27,9 +27,12 @@ def load_lineage_ids(con) -> dict:
 
 def load_fact_ids_by_lineage(con, bridge_table: str, fact_column: str) -> dict:
     """{id_lineage: id do fato} lido da ponte; fact_column é a coluna do fato na ponte."""
+    # A ponte não tem id, então o read_rows não ordena sozinho: a ordem vem da PK
     return {
         row["id_lineage"]: row[fact_column]
-        for row in taxonomy._load_existing_rows(con, bridge_table)
+        for row in taxonomy._load_existing_rows(
+            con, bridge_table, order_by=[fact_column, "id_lineage"]
+        )
     }
 
 

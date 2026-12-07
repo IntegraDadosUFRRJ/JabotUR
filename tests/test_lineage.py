@@ -71,13 +71,28 @@ class BridgeTest(unittest.TestCase):
             ],
             config.TB_OCCURRENCE_LINEAGE: [{"id_occurrence": 30, "id_lineage": 2}],
         }
-        with mock.patch.object(taxonomy, "_load_existing_rows", side_effect=lambda _, table: stored[table]):
+        with mock.patch.object(
+            taxonomy, "_load_existing_rows", side_effect=lambda _, table, **kwargs: stored[table]
+        ) as fake_load:
             lineage_ids = lineage.load_lineage_ids(mock.Mock())
             by_lineage = lineage.load_fact_ids_by_lineage(
                 mock.Mock(), config.TB_OCCURRENCE_LINEAGE, "id_occurrence"
             )
         self.assertEqual(lineage_ids, {(FILE, None, 2): 1, (FILE, "A", 2): 2})
         self.assertEqual(by_lineage, {2: 30})
+        # As duas leituras passam pelo mesmo mock; as chamadas mostram qual tabela cada
+        # uma pediu e que só a ponte (sem id) leva ordem própria
+        self.assertEqual(fake_load.call_args_list, [
+            mock.call(mock.ANY, config.TB_LINEAGE),
+            mock.call(mock.ANY, config.TB_OCCURRENCE_LINEAGE, order_by=["id_occurrence", "id_lineage"]),
+        ])
+
+    def test_missing_bridge_reads_as_empty(self):
+        with mock.patch.object(taxonomy, "read_rows", side_effect=LookupError):
+            by_lineage = lineage.load_fact_ids_by_lineage(
+                mock.Mock(), config.TB_OCCURRENCE_LINEAGE, "id_occurrence"
+            )
+        self.assertEqual(by_lineage, {})
 
 
 class OriginSuffixTest(unittest.TestCase):
