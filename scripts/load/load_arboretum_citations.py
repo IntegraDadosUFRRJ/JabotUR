@@ -35,7 +35,7 @@ def prepare(rows: list[dict]) -> list[dict]:
         # recebem a origem no nome; epíteto NULL continua NULL
         epithet = row["epithet"]
         if not row["reconcile_across_sources"] and epithet is not None:
-            epithet = f"{epithet} [{source_sheet}#{source_row}]"
+            epithet = epithet + lineage.origin_suffix(source_sheet, source_row)
 
         out.append({
             **row,

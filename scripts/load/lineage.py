@@ -56,6 +56,11 @@ def build_lineage_rows(lineage_ids: dict, keys: list) -> tuple[list[dict], dict]
     return rows, ids
 
 
+def origin_suffix(source_sheet, source_row) -> str:
+    """Rótulo " [aba#linha]" que o load acrescenta ao epíteto que não reconcilia."""
+    return config.ORIGIN_SUFFIX_FORMAT.format(sheet=source_sheet, row=source_row)
+
+
 def build_bridge_rows(fact_column: str, links: list[tuple], lineage_ids: dict) -> list[dict]:
     """Linhas da ponte a partir de links [(origem, id do fato)]."""
     return [{fact_column: id_fact, "id_lineage": lineage_ids[key]} for key, id_fact in links]

@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 import scripts.config as config
-from scripts.load import lineage, taxonomy
+from scripts.load import lineage, load_arboretum_citations, load_arboretum_specimens, taxonomy
 
 FILE = "teste.xlsx"
 
@@ -78,6 +78,28 @@ class BridgeTest(unittest.TestCase):
             )
         self.assertEqual(lineage_ids, {(FILE, None, 2): 1, (FILE, "A", 2): 2})
         self.assertEqual(by_lineage, {2: 30})
+
+
+class OriginSuffixTest(unittest.TestCase):
+    def test_suffix_matches_previous_format(self):
+        # O texto entra na chave da espécie: tem de ser idêntico ao f-string que o load usava
+        for sheet, row in (("A", 3), ("Espécimes", 10), ("Aba com espaço", 1234)):
+            with self.subTest(sheet=sheet, row=row):
+                self.assertEqual(lineage.origin_suffix(sheet, row), f" [{sheet}#{row}]")
+
+    def test_loaders_append_suffix_in_sheet_row_order(self):
+        # Pelo prepare() dos dois loads: aba e linha não podem sair trocadas
+        row = {
+            config.SOURCE_FILE_COL: FILE,
+            config.SOURCE_SHEET_COL: "Espécimes",
+            config.SOURCE_ROW_COL: 10,
+            "epithet": "Morfo-Espécie 1",
+            "reconcile_across_sources": False,
+            "parse_status": config.PARSE_STATUS_MORPHOSPECIES,
+        }
+        for loader in (load_arboretum_citations, load_arboretum_specimens):
+            with self.subTest(loader=loader.__name__):
+                self.assertEqual(loader.prepare([row])[0]["epithet"], "Morfo-Espécie 1 [Espécimes#10]")
 
 
 if __name__ == "__main__":

@@ -269,6 +269,10 @@ SPP_BASIS_OF_RECORD = "PreservedSpecimen"
 
 # São as árvores vivas do arboreto, não material herborizado como o SPP
 ARBORETUM_SPECIMENS_BASIS_OF_RECORD = "LivingSpecimen"
+
+# Sufixo de origem do epíteto que não reconcilia entre fontes (ADR-0003); entra na chave
+# da espécie, então mudar um caractere muda as espécies gravadas
+ORIGIN_SUFFIX_FORMAT = " [{sheet}#{row}]"
  
 
 # Canteiro C 
