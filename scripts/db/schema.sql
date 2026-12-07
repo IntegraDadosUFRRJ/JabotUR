@@ -5,6 +5,9 @@
 -- Tabelas stg_* e cln_* ficam de fora: o staging e o clean de cada fonte as recriam
 -- (replace_table; no Canteiro C, write_dataframe_to_postgres).
 
+-- PostGIS para occurrence.coordinates; exige um usuário que possa criar a extensão
+CREATE EXTENSION IF NOT EXISTS postgis;
+
 -- Núcleo taxonômico
 CREATE TABLE IF NOT EXISTS phylum (
     id bigint PRIMARY KEY,
@@ -108,13 +111,18 @@ WHERE origin_sheet IS NULL;
 
 -- Ocorrência (base) e satélites
 -- id_species aceita NULL: ocorrência de Espécimes sem identificação
+-- coordinates aceita NULL: fonte sem ponto (SPP, Espécimes, árvore morta do Inventário)
 CREATE TABLE IF NOT EXISTS occurrence (
     id bigint PRIMARY KEY,
     id_species bigint,
     basis_of_record text,
     identification_qualifier text,
+    coordinates geography(Point, 4326),
     FOREIGN KEY (id_species) REFERENCES species (id)
 );
+
+CREATE INDEX IF NOT EXISTS occurrence_coordinates_gist
+ON occurrence USING GIST (coordinates);
 
 CREATE TABLE IF NOT EXISTS occurrence_bryophyte (
     id bigint PRIMARY KEY,

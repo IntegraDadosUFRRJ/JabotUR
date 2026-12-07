@@ -52,11 +52,11 @@ class SchemaSqlTest(unittest.TestCase):
     def test_every_create_is_if_not_exists(self):
         # sem IF NOT EXISTS a segunda execução do init_postgres quebra
         code = re.sub(r"--[^\n]*", "", self.sql)
-        creates = re.findall(r"CREATE (?:UNIQUE INDEX|TABLE)\b[^\n]*", code)
+        creates = re.findall(r"CREATE (?:UNIQUE INDEX|INDEX|TABLE|EXTENSION)\b[^\n]*", code)
         self.assertTrue(creates)
         for statement in creates:
             with self.subTest(statement=statement):
-                self.assertRegex(statement, r"^CREATE (UNIQUE INDEX|TABLE) IF NOT EXISTS ")
+                self.assertRegex(statement, r"^CREATE (UNIQUE INDEX|INDEX|TABLE|EXTENSION) IF NOT EXISTS ")
 
     def test_no_percent_sign(self):
         # o psycopg2 pode interpretar % mesmo via exec_driver_sql

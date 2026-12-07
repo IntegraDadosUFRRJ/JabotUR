@@ -248,9 +248,13 @@ class TestPipelineInvariants(unittest.TestCase):
     def test_specimens_clean_equals_loaded(self):
         with self.engine.connect() as conn:
             cln = _scalar(conn, f'SELECT count(*) FROM "{config.CLN_ARBORETUM_SPECIMENS_TABLE}"')
+            # Pela satélite, não pelo basis_of_record: a árvore viva do Inventário também é
+            # LivingSpecimen. Conta as ocorrências com o basis_of_record de Espécimes
             occurrences = _scalar(
                 conn,
-                f'SELECT count(*) FROM "{config.TB_OCCURRENCE}" WHERE basis_of_record = :b',
+                f'SELECT count(*) FROM "{config.TB_OCCURRENCE}" o '
+                f'JOIN "{config.TB_OCCURRENCE_ARBORETUM}" a ON a.id = o.id '
+                f"WHERE o.basis_of_record = :b",
                 b=config.ARBORETUM_SPECIMENS_BASIS_OF_RECORD,
             )
             satellites = _scalar(conn, f'SELECT count(*) FROM "{config.TB_OCCURRENCE_ARBORETUM}"')
@@ -270,6 +274,21 @@ class TestPipelineInvariants(unittest.TestCase):
         self.assertGreater(cln, 0)
         self.assertEqual(cln, occurrences)
         self.assertEqual(cln, satellites)
+
+    def test_current_sources_have_no_coordinates(self):
+        # Nenhuma planilha de SPP ou Espécimes traz ponto: coordenada ali seria valor inventado.
+        # A fonte sai da satélite, não do basis_of_record: a árvore viva do Inventário também
+        # é LivingSpecimen e terá ponto
+        with self.engine.connect() as conn:
+            total, with_point = conn.execute(
+                text(
+                    f'SELECT count(*), count(o.coordinates) FROM "{config.TB_OCCURRENCE}" o '
+                    f'WHERE EXISTS (SELECT 1 FROM "{config.TB_OCCURRENCE_BRYOPHYTE}" b WHERE b.id = o.id) '
+                    f'OR EXISTS (SELECT 1 FROM "{config.TB_OCCURRENCE_ARBORETUM}" a WHERE a.id = o.id)'
+                )
+            ).one()
+        self.assertGreater(total, 0)
+        self.assertEqual(with_point, 0)
 
     def test_every_occurrence_has_exactly_one_satellite(self):
         with self.engine.connect() as conn:
@@ -346,11 +365,13 @@ class TestPipelineInvariants(unittest.TestCase):
 
     def test_current_sources_have_one_lineage_per_fact(self):
         # SPP, Espécimes e Citações são 1:1 (uma linha da planilha por fato); o Inventário
-        # vai ligar várias linhas a um fato, por isso o filtro por fonte
+        # vai ligar várias linhas a um fato, por isso o filtro por fonte. A fonte sai da
+        # satélite: a árvore viva do Inventário também é LivingSpecimen
         current_sources = {
             config.TB_OCCURRENCE: (
-                "f.basis_of_record = ANY(:b)",
-                {"b": [config.SPP_BASIS_OF_RECORD, config.ARBORETUM_SPECIMENS_BASIS_OF_RECORD]},
+                f'(EXISTS (SELECT 1 FROM "{config.TB_OCCURRENCE_BRYOPHYTE}" s WHERE s.id = f.id) '
+                f'OR EXISTS (SELECT 1 FROM "{config.TB_OCCURRENCE_ARBORETUM}" s WHERE s.id = f.id))',
+                {},
             ),
             config.TB_BIBLIOGRAPHIC_CITATION: ("TRUE", {}),
         }
