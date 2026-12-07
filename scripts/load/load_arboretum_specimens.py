@@ -4,13 +4,14 @@ Lê `cln_arboretum_specimens` e povoa:
     genus, author, species;
   - sector, reproductive_status (dimensões exclusivas desta fonte);
   - occurrence (base, compartilhada) + occurrence_arboretum (satélite);
+  - lineage + occurrence_lineage (a linha da planilha de cada ocorrência);
 
 Arboreto não tem Filo fica NULL.
 """
 
 import scripts.config as config
 from scripts.db import db_utils
-from scripts.load import taxonomy
+from scripts.load import lineage, taxonomy
 
 
 def load_clean_rows(con) -> list[dict]:
@@ -60,16 +61,18 @@ def build_reproductive_status(con, rows: list[dict]):
 
 
 def build_occurrence_specimens(con, rows: list[dict], species_ids: dict, sector_ids: dict, reproductive_status_ids: dict):
-    # A occurrence é compartilhada com o SPP: as linhas dele (origin_sheet NULL) entram no
-    # mapa e no próximo id, mas nunca casam com a chave de três partes desta fonte
-    existing_keys_to_id = {
-        (row["origin_file"], row["origin_sheet"], row["origin_row"]): row["id"]
-        for row in taxonomy._load_existing_rows(con, config.TB_OCCURRENCE)
-    }
-    next_id = (max(existing_keys_to_id.values()) + 1) if existing_keys_to_id else 1
+    # A occurrence é compartilhada com o SPP: as origens dele (aba None) entram no mapa,
+    # mas nunca casam com as desta fonte; o próximo id vem da occurrence inteira
+    existing_keys_to_id = lineage.fact_ids_by_origin(
+        lineage.load_lineage_ids(con),
+        lineage.load_fact_ids_by_lineage(con, config.TB_OCCURRENCE_LINEAGE, "id_occurrence"),
+    )
+    existing_ids = [row["id"] for row in taxonomy._load_existing_rows(con, config.TB_OCCURRENCE)]
+    next_id = (max(existing_ids) + 1) if existing_ids else 1
 
     occurrence_rows = []
     satellite_rows = []
+    links = []
     for index, row in enumerate(rows):
         species_key = (
             taxonomy._none_if_nan(row["genus"]),
@@ -89,7 +92,7 @@ def build_occurrence_specimens(con, rows: list[dict], species_ids: dict, sector_
             )
             continue
 
-        natural_key = (row["source_file"], row["source_sheet"], row["source_row"])
+        natural_key = lineage.origin_key(row["source_file"], row["source_sheet"], row["source_row"])
         if natural_key in existing_keys_to_id:
             occurrence_id = existing_keys_to_id[natural_key]
         else:
@@ -106,11 +109,9 @@ def build_occurrence_specimens(con, rows: list[dict], species_ids: dict, sector_
                 "id_species": id_species,
                 "basis_of_record": config.ARBORETUM_SPECIMENS_BASIS_OF_RECORD,
                 "identification_qualifier": row["identification_qualifier"],
-                "origin_file": row["source_file"],
-                "origin_sheet": row["source_sheet"],
-                "origin_row": row["source_row"],
             }
         )
+        links.append((natural_key, occurrence_id))
         satellite_rows.append(
             {
                 "id": occurrence_id,
@@ -122,7 +123,7 @@ def build_occurrence_specimens(con, rows: list[dict], species_ids: dict, sector_
                 "height_m": None,  # não existe em Espécimes -- só entra com Canteiro C
             }
         )
-    return occurrence_rows, satellite_rows
+    return occurrence_rows, satellite_rows, links
 
 
 def populate_normalized_tables() -> None:
@@ -143,9 +144,13 @@ def populate_normalized_tables() -> None:
         sector_dim, sector_ids = build_sector(con, rows)
         reproductive_status_dim, reproductive_status_ids = build_reproductive_status(con, rows)
 
-        occurrence_rows, occurrence_arboretum_rows = build_occurrence_specimens(
+        occurrence_rows, occurrence_arboretum_rows, links = build_occurrence_specimens(
             con, rows, species_ids, sector_ids, reproductive_status_ids
         )
+        lineage_rows, lineage_ids = lineage.build_lineage_rows(
+            lineage.load_lineage_ids(con), [key for key, _ in links]
+        )
+        occurrence_lineage_rows = lineage.build_bridge_rows("id_occurrence", links, lineage_ids)
 
         # A ordem respeita as chaves estrangeiras: o Postgres as confere a cada comando
         upsert_tables = {
@@ -156,12 +161,18 @@ def populate_normalized_tables() -> None:
             config.TB_SPECIES: species_dim,
             config.TB_SECTOR: sector_dim,
             config.TB_REPRODUCTIVE_STATUS: reproductive_status_dim,
+            config.TB_LINEAGE: lineage_rows,
             config.TB_OCCURRENCE: occurrence_rows,
             config.TB_OCCURRENCE_ARBORETUM: occurrence_arboretum_rows,
         }
         for table_name, table_rows in upsert_tables.items():
             db_utils.upsert_rows(con, table_name, table_rows)
             written.append((table_name, len(table_rows)))
+
+        db_utils.insert_ignore_rows(
+            con, config.TB_OCCURRENCE_LINEAGE, occurrence_lineage_rows, ["id_occurrence", "id_lineage"]
+        )
+        written.append((config.TB_OCCURRENCE_LINEAGE, len(occurrence_lineage_rows)))
 
     # Só depois do COMMIT: com erro no meio, nenhuma tabela foi gravada
     for table_name, total in written:

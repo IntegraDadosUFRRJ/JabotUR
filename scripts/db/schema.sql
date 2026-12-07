@@ -87,21 +87,34 @@ CREATE TABLE IF NOT EXISTS reproductive_status (
     name text
 );
 
+-- Linhagem: a linha da planilha que originou cada fato, ligada a ele pelas pontes *_lineage
+-- origin_sheet aceita NULL (o SPP não grava aba); exigir a aba nas fontes multiaba é
+-- regra do loader
+CREATE TABLE IF NOT EXISTS lineage (
+    id bigint PRIMARY KEY,
+    origin_file text NOT NULL,
+    origin_sheet text,
+    origin_row bigint NOT NULL
+);
+
+-- Índices únicos parciais por causa do origin_sheet NULL, como no species (ADR-0002)
+CREATE UNIQUE INDEX IF NOT EXISTS lineage_uniq_with_sheet
+ON lineage (origin_file, origin_sheet, origin_row)
+WHERE origin_sheet IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS lineage_uniq_without_sheet
+ON lineage (origin_file, origin_row)
+WHERE origin_sheet IS NULL;
+
 -- Ocorrência (base) e satélites
 -- id_species aceita NULL: ocorrência de Espécimes sem identificação
 CREATE TABLE IF NOT EXISTS occurrence (
     id bigint PRIMARY KEY,
     id_species bigint,
     basis_of_record text,
-    origin_file text,
-    origin_row bigint,
-    origin_sheet text,
     identification_qualifier text,
     FOREIGN KEY (id_species) REFERENCES species (id)
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS occurrence_uniq_origin
-ON occurrence (origin_file, COALESCE(origin_sheet, ''), origin_row);
 
 CREATE TABLE IF NOT EXISTS occurrence_bryophyte (
     id bigint PRIMARY KEY,
@@ -140,7 +153,7 @@ CREATE TABLE IF NOT EXISTS occurrence_remark (
     id_occurrence bigint,
     id_remark bigint,
     PRIMARY KEY (id_occurrence, id_remark),
-    FOREIGN KEY (id_occurrence) REFERENCES occurrence_bryophyte (id),
+    FOREIGN KEY (id_occurrence) REFERENCES occurrence (id),
     FOREIGN KEY (id_remark) REFERENCES remark (id)
 );
 
@@ -151,8 +164,29 @@ CREATE TABLE IF NOT EXISTS bibliographic_citation (
     source text,
     quantity bigint,
     identification_qualifier text,
-    origin_file text,
-    origin_sheet text,
-    origin_row bigint,
     FOREIGN KEY (id_species) REFERENCES species (id)
 );
+
+-- Pontes fato -> linhagem (sem id; PK composta). Um fato pode vir de várias linhas
+-- da planilha, mas cada linha aponta para no máximo um fato: daí o índice único em id_lineage
+CREATE TABLE IF NOT EXISTS occurrence_lineage (
+    id_occurrence bigint,
+    id_lineage bigint,
+    PRIMARY KEY (id_occurrence, id_lineage),
+    FOREIGN KEY (id_occurrence) REFERENCES occurrence (id),
+    FOREIGN KEY (id_lineage) REFERENCES lineage (id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS occurrence_lineage_uniq_lineage
+ON occurrence_lineage (id_lineage);
+
+CREATE TABLE IF NOT EXISTS bibliographic_citation_lineage (
+    id_bibliographic_citation bigint,
+    id_lineage bigint,
+    PRIMARY KEY (id_bibliographic_citation, id_lineage),
+    FOREIGN KEY (id_bibliographic_citation) REFERENCES bibliographic_citation (id),
+    FOREIGN KEY (id_lineage) REFERENCES lineage (id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS bibliographic_citation_lineage_uniq_lineage
+ON bibliographic_citation_lineage (id_lineage);

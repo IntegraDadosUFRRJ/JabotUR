@@ -32,7 +32,7 @@ class OccurrenceWithoutSpeciesTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_row_without_genus_and_epithet_loads_with_null_species(self):
-        occurrence, satellite = load_arboretum_specimens.build_occurrence_specimens(
+        occurrence, satellite, _ = load_arboretum_specimens.build_occurrence_specimens(
             mock.Mock(), _prepared_rows(None, None), species_ids={}, sector_ids={}, reproductive_status_ids={}
         )
         self.assertEqual(1, len(occurrence))
@@ -43,7 +43,7 @@ class OccurrenceWithoutSpeciesTest(unittest.TestCase):
 
     def test_row_with_key_not_found_is_still_skipped(self):
         with mock.patch("builtins.print") as fake_print:
-            occurrence, satellite = load_arboretum_specimens.build_occurrence_specimens(
+            occurrence, satellite, _ = load_arboretum_specimens.build_occurrence_specimens(
                 mock.Mock(), _prepared_rows("Inga", "vera"), species_ids={}, sector_ids={}, reproductive_status_ids={}
             )
         self.assertEqual(occurrence, [])

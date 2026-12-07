@@ -215,6 +215,9 @@ TB_BIBLIOGRAPHIC_CITATION = "bibliographic_citation"
 TB_SECTOR = "sector"
 TB_REPRODUCTIVE_STATUS = "reproductive_status"
 TB_OCCURRENCE_ARBORETUM = "occurrence_arboretum"
+TB_LINEAGE = "lineage"
+TB_OCCURRENCE_LINEAGE = "occurrence_lineage"
+TB_BIBLIOGRAPHIC_CITATION_LINEAGE = "bibliographic_citation_lineage"
 
 # === Constantes de negócio usadas na etapa clean ===
 

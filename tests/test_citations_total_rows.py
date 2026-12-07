@@ -479,9 +479,10 @@ class LoadPrepareTests(unittest.TestCase):
             genus_dim, genus_by_name = taxonomy.build_genus_rows(con, rows, family_by_name, family_dim)
             _, author_ids = taxonomy.build_author_rows(con, rows)
             _, species_ids = taxonomy.build_species_rows(con, rows, genus_by_name, author_ids, genus_dim)
-            citations = load_arboretum_citations.build_bibliographic_citation(con, rows, species_ids)
+            citations, links = load_arboretum_citations.build_bibliographic_citation(con, rows, species_ids)
 
-        by_origin = {(row["origin_sheet"], row["origin_row"]): row for row in citations}
+        # links e citações saem em paralelo, uma origem por citação
+        by_origin = {(key[1], key[2]): row for (key, _), row in zip(links, citations, strict=True)}
         self.assertEqual(sorted(by_origin), [("A", 2), ("A", 3)])
         self.assertIsNone(by_origin[("A", 3)]["quantity"])
         self.assertIsNotNone(by_origin[("A", 3)]["id_species"])

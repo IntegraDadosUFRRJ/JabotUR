@@ -3,7 +3,7 @@
 
 import scripts.config as config
 from scripts.db import db_utils
-from scripts.load import taxonomy
+from scripts.load import lineage, taxonomy
 
 _none_if_nan = taxonomy._none_if_nan
 
@@ -50,14 +50,20 @@ def prepare(rows: list[dict]) -> list[dict]:
     return out
 
 
-def build_bibliographic_citation(con, rows: list[dict], species_ids: dict) -> list[dict]:
-    existing_keys_to_id = {
-        (row["origin_file"], row["origin_sheet"], row["origin_row"]): row["id"]
-        for row in taxonomy._load_existing_rows(con, config.TB_BIBLIOGRAPHIC_CITATION)
-    }
-    next_id = (max(existing_keys_to_id.values()) + 1) if existing_keys_to_id else 1
+def build_bibliographic_citation(con, rows: list[dict], species_ids: dict) -> tuple[list[dict], list[tuple]]:
+    existing_keys_to_id = lineage.fact_ids_by_origin(
+        lineage.load_lineage_ids(con),
+        lineage.load_fact_ids_by_lineage(
+            con, config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE, "id_bibliographic_citation"
+        ),
+    )
+    existing_ids = [
+        row["id"] for row in taxonomy._load_existing_rows(con, config.TB_BIBLIOGRAPHIC_CITATION)
+    ]
+    next_id = (max(existing_ids) + 1) if existing_ids else 1
 
     citation_rows = []
+    links = []
 
     for row in rows:
         species_key = tuple(
@@ -74,7 +80,7 @@ def build_bibliographic_citation(con, rows: list[dict], species_ids: dict) -> li
             )
             continue
 
-        natural_key = (row["source_file"], row["source_sheet"], row["source_row"])
+        natural_key = lineage.origin_key(row["source_file"], row["source_sheet"], row["source_row"])
 
         if natural_key in existing_keys_to_id:
             citation_id = existing_keys_to_id[natural_key]
@@ -91,13 +97,11 @@ def build_bibliographic_citation(con, rows: list[dict], species_ids: dict) -> li
                 "source": row["source_sheet"],
                 "quantity": int(quantity) if quantity is not None else None,
                 "identification_qualifier": row["identification_qualifier"],
-                "origin_file": row["source_file"],
-                "origin_sheet": row["source_sheet"],
-                "origin_row": row["source_row"],
             }
         )
+        links.append((natural_key, citation_id))
 
-    return citation_rows
+    return citation_rows, links
 
 
 def populate_normalized_tables() -> None:
@@ -115,7 +119,11 @@ def populate_normalized_tables() -> None:
             con, rows, genus_by_name, author_ids, genus_dim
         )
 
-        citation_rows = build_bibliographic_citation(con, rows, species_ids)
+        citation_rows, links = build_bibliographic_citation(con, rows, species_ids)
+        lineage_rows, lineage_ids = lineage.build_lineage_rows(
+            lineage.load_lineage_ids(con), [key for key, _ in links]
+        )
+        citation_lineage_rows = lineage.build_bridge_rows("id_bibliographic_citation", links, lineage_ids)
 
         # A ordem respeita as chaves estrangeiras: o Postgres as confere a cada comando
         upsert_tables = {
@@ -124,11 +132,20 @@ def populate_normalized_tables() -> None:
             config.TB_GENUS: genus_dim,
             config.TB_AUTHOR: author_dim,
             config.TB_SPECIES: species_dim,
+            config.TB_LINEAGE: lineage_rows,
             config.TB_BIBLIOGRAPHIC_CITATION: citation_rows,
         }
         for table_name, table_rows in upsert_tables.items():
             db_utils.upsert_rows(con, table_name, table_rows)
             written.append((table_name, len(table_rows)))
+
+        db_utils.insert_ignore_rows(
+            con,
+            config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE,
+            citation_lineage_rows,
+            ["id_bibliographic_citation", "id_lineage"],
+        )
+        written.append((config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE, len(citation_lineage_rows)))
 
     # Só depois do COMMIT: com erro no meio, nenhuma tabela foi gravada
     for table_name, total in written:
