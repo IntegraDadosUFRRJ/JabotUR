@@ -162,6 +162,16 @@ class TaxonomyRowsTest(unittest.TestCase):
         with mock.patch.object(taxonomy, "read_rows", side_effect=LookupError("sem tabela")):
             self.assertEqual(taxonomy._load_existing_rows(mock.Mock(), config.TB_PHYLUM), [])
 
+    def test_order_by_is_passed_to_read_rows(self):
+        order = ["id_occurrence", "id_lineage"]
+        for given, expected in ((None, None), (order, order)):
+            with self.subTest(order_by=given):
+                with mock.patch.object(taxonomy, "read_rows", return_value=[]) as fake_read:
+                    taxonomy._load_existing_rows(mock.Mock(), config.TB_OCCURRENCE_LINEAGE, order_by=given)
+                fake_read.assert_called_once_with(
+                    mock.ANY, config.TB_OCCURRENCE_LINEAGE, order_by=expected
+                )
+
     def test_other_read_errors_are_not_swallowed(self):
         with mock.patch.object(taxonomy, "read_rows", side_effect=RuntimeError("conexão caiu")):
             with self.assertRaises(RuntimeError):
