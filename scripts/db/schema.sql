@@ -148,6 +148,27 @@ CREATE TABLE IF NOT EXISTS occurrence_arboretum (
     FOREIGN KEY (id_sector) REFERENCES sector (id)
 );
 
+CREATE TABLE IF NOT EXISTS occurrence_inventory (
+    id bigint PRIMARY KEY,
+    registration_number text,
+    gps_point text,
+    flower boolean,
+    fruit boolean,
+    bole_height_m double precision,
+    total_height_m double precision,
+    FOREIGN KEY (id) REFERENCES occurrence (id)
+);
+
+-- Medida por fuste (PK composta, com dado próprio; não é associativa). Fuste só existe
+-- para árvore do inventário: FK para o satélite, não para occurrence
+CREATE TABLE IF NOT EXISTS stem_measurement (
+    id_occurrence bigint,
+    stem_number bigint,
+    gbh_cm double precision,
+    PRIMARY KEY (id_occurrence, stem_number),
+    FOREIGN KEY (id_occurrence) REFERENCES occurrence_inventory (id)
+);
+
 -- Associativas (sem id; PK composta)
 CREATE TABLE IF NOT EXISTS occurrence_substrate (
     id_occurrence bigint,

@@ -47,6 +47,15 @@ FINAL_TABLES = [
     config.TB_LINEAGE,
     config.TB_OCCURRENCE_LINEAGE,
     config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE,
+    config.TB_OCCURRENCE_INVENTORY,
+    config.TB_STEM_MEASUREMENT,
+]
+
+# Tabelas finais que nenhum load preenche ainda: precisam ficar vazias. A carga do
+# Inventário as tira daqui, e o teste de idempotência passa a exigir linhas nelas
+NOT_LOADED_YET = [
+    config.TB_OCCURRENCE_INVENTORY,
+    config.TB_STEM_MEASUREMENT,
 ]
 
 STAGE_TO_CLEAN = [
@@ -90,6 +99,8 @@ REFERENCES = [
     (config.TB_OCCURRENCE_LINEAGE, "id_lineage", config.TB_LINEAGE),
     (config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE, "id_bibliographic_citation", config.TB_BIBLIOGRAPHIC_CITATION),
     (config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE, "id_lineage", config.TB_LINEAGE),
+    (config.TB_OCCURRENCE_INVENTORY, "id", config.TB_OCCURRENCE),
+    (config.TB_STEM_MEASUREMENT, "id_occurrence", config.TB_OCCURRENCE_INVENTORY),
 ]
 
 # (fato, ponte, coluna do fato na ponte)
@@ -308,8 +319,11 @@ class TestPipelineInvariants(unittest.TestCase):
     def test_second_run_changes_no_final_table(self):
         for table in FINAL_TABLES:
             with self.subTest(table=table):
-                # Tabela vazia daria md5 NULL nas duas rodadas e passaria sem comparar nada
-                self.assertGreater(self.first_snapshot[table][0], 0)
+                if table in NOT_LOADED_YET:
+                    self.assertEqual(self.first_snapshot[table][0], 0)
+                else:
+                    # Tabela vazia daria md5 NULL nas duas rodadas e passaria sem comparar nada
+                    self.assertGreater(self.first_snapshot[table][0], 0)
                 self.assertEqual(self.first_snapshot[table], self.second_snapshot[table])
 
     def test_second_run_keeps_layer_counts(self):

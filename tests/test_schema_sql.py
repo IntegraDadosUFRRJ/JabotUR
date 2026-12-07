@@ -48,6 +48,9 @@ class SchemaSqlTest(unittest.TestCase):
             "PRIMARY KEY (id_bibliographic_citation, id_lineage)",
             self.tables[config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE],
         )
+        self.assertIn(
+            "PRIMARY KEY (id_occurrence, stem_number)", self.tables[config.TB_STEM_MEASUREMENT]
+        )
 
     def test_every_create_is_if_not_exists(self):
         # sem IF NOT EXISTS a segunda execução do init_postgres quebra

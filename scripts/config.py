@@ -218,6 +218,8 @@ TB_OCCURRENCE_ARBORETUM = "occurrence_arboretum"
 TB_LINEAGE = "lineage"
 TB_OCCURRENCE_LINEAGE = "occurrence_lineage"
 TB_BIBLIOGRAPHIC_CITATION_LINEAGE = "bibliographic_citation_lineage"
+TB_OCCURRENCE_INVENTORY = "occurrence_inventory"
+TB_STEM_MEASUREMENT = "stem_measurement"
 
 # === Constantes de negócio usadas na etapa clean ===
 
