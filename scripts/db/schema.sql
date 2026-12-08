@@ -91,8 +91,8 @@ CREATE TABLE IF NOT EXISTS reproductive_status (
 );
 
 -- Linhagem: a linha da planilha que originou cada fato, ligada a ele pelas pontes *_lineage
--- origin_sheet aceita NULL (o SPP não grava aba); exigir a aba nas fontes multiaba é
--- regra do loader
+-- origin_sheet aceita NULL (o SPP não grava aba); nas fontes multiaba, a presença
+-- da aba é garantida pelo teste test_multisheet_origin_sheet_is_not_null
 CREATE TABLE IF NOT EXISTS lineage (
     id bigint PRIMARY KEY,
     origin_file text NOT NULL,
