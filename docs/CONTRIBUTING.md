@@ -13,6 +13,8 @@ para o histórico completo e decisões de arquitetura.
 
 ## 2. Rodando localmente
 
+> **Pré-requisitos do PostgreSQL:** o esquema usa **PostGIS** (`CREATE EXTENSION IF NOT EXISTS postgis` em `scripts/db/schema.sql`, para `occurrence.coordinates`). O pacote do PostGIS precisa estar instalado no servidor PostgreSQL, e o usuário configurado em `POSTGRES_USER` precisa ter permissão para criar a extensão no banco (ou um superusuário precisa habilitá-la antes). Como `init_postgres` só roda `CREATE ... IF NOT EXISTS` e não migra esquema antigo, bancos criados antes de o esquema ganhar o PostGIS e a tabela `lineage` (ADR-0016) precisam ser recriados: apague o banco e rode `python -m scripts.db.init_postgres` (que o cria do zero).
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate  # ou .venv\Scripts\activate no Windows
