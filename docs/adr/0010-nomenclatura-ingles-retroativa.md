@@ -118,6 +118,8 @@ idempotente, e uma regra de projeto que já manda manter todo literal em
 
 ## Anexo A — Equivalência do schema normalizado
 
+*(Nota de revisão, 08/12/2026)* Removido o lembrete pré-PR do anexo: a tabela de equivalência já foi conferida contra `scripts/config.py` e `scripts/db/schema.sql`.
+
 **Tabelas**
 
 | Antigo | Novo | Observação |

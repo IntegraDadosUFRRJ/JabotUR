@@ -38,7 +38,7 @@ podem ter o mesmo `origin_row` (ex.: linha 5 de "JABOT" e linha 5 de
 - Qualquer fonte nova que reaproveite o padrão "múltiplas abas no mesmo
   arquivo com numeração de linha reiniciando" deve seguir a mesma
   composição de chave, não assumir que `(origin_file, origin_row)` basta.
-- *(Nota de revisão, 07/12/2026)* A chave continua `(origin_file, origin_sheet, origin_row)`, mas agora fica na tabela `lineage`, ligada a `bibliographic_citation` pela ponte `bibliographic_citation_lineage` (ADR-0016). No banco (`scripts/db/schema.sql`), `origin_sheet` aceita `NULL` por causa do SPP; exigir a aba nas citações virou regra do loader (`scripts/load/load_arboretum_citations.py`), e o teste `test_multisheet_origin_sheet_is_not_null` (`tests/test_pipeline_invariants.py`) garante que nenhuma citação fica sem aba.
+- *(Nota de revisão, 07/12/2026)* A chave continua `(origin_file, origin_sheet, origin_row)`, mas agora fica na tabela `lineage`, ligada a `bibliographic_citation` pela ponte `bibliographic_citation_lineage` (ADR-0016). No banco (`scripts/db/schema.sql`), `origin_sheet` aceita `NULL` por causa do SPP; nas fontes multiaba (incluindo citações), a presença da aba é garantida pelo teste `test_multisheet_origin_sheet_is_not_null` (`tests/test_pipeline_invariants.py`).
 
 ## Referências
 
