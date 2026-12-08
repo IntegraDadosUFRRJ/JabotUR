@@ -46,8 +46,9 @@ def _merge_ids(existing_keys_to_id: dict, new_keys) -> dict:
 def _load_existing_rows(con, table_name: str, order_by: list[str] | None = None) -> list[dict]:
     # Só a tabela inexistente vira "nenhuma linha": qualquer outro erro sobe, porque
     # engolido dentro da transação do load deixaria a transação abortada.
-    # order_by é para tabelas sem coluna id precisam do order_by; 
-    # sem ele vale o padrão do read_rows
+    # order_by serve às tabelas sem coluna id (as pontes), que precisam de ordem
+    # explícita; sem ele vale o padrão do read_rows (ORDER BY id, só para
+    # tabelas que têm id)
     try:
         return read_rows(con, table_name, order_by=order_by)
     except LookupError:
