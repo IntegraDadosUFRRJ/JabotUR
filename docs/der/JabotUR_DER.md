@@ -269,7 +269,7 @@ Table bibliographic_citation {
 Table lineage {
   id bigint [pk]
   origin_file text [not null]
-  origin_sheet text  // aceita NULL (o SPP não grava aba); exigir a aba nas fontes multiaba é regra do loader
+  origin_sheet text  // aceita NULL (o SPP não grava aba); nas fontes multiaba, garantida pelo teste test_multisheet_origin_sheet_is_not_null
   origin_row bigint [not null]
 }
 
