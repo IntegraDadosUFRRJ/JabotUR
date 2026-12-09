@@ -17,3 +17,6 @@ __pycache__/
 
 # Metadados gerados pelo pip install / pip wheel
 *.egg-info/
+
+# Variáveis locais do banco (o .env.example é versionado)
+.env
