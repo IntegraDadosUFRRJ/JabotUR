@@ -32,7 +32,12 @@ python3 -c "import duckdb; duckdb.sql('INSTALL excel; INSTALL postgres')"
 ```
 
 **3. Configurando o Banco de Dados:**
-Verifique as variáveis `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD` em `scripts/config.py` (ou exporte no ambiente) e suba o PostgreSQL localmente ou em container Docker. A suíte de testes usa um banco separado terminado em `_test` (`jabotur_test`).
+O banco (PostgreSQL com PostGIS) sobe em contêiner Docker, a partir da raiz do repositório:
+```bash
+cp .env.example .env
+docker compose up -d postgis
+```
+O Python não lê o `.env`: ele lê `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD` do ambiente, e os padrões de `scripts/config.py` já casam com o `.env.example`. Se mudar o `.env`, exporte as mesmas variáveis antes de rodar (por exemplo `set -a; source .env; set +a`). A suíte de testes usa um banco separado terminado em `_test` (`jabotur_test`).
 
 **4. Inicializando o Banco (opcional):**
 ```bash
