@@ -2,6 +2,8 @@
 -- clean_arboretum_inventory.py com str.format. Uma linha por árvore, com coordenadas e as
 -- medidas que o cabeçalho da aba traz com unidade (gbh_cm, dbh_cm, bole_height_m, total_height_m).
 -- Latitude e longitude viram número pela mesma macro das medidas; não há geometria aqui.
+-- O lacre (registration_number) só passa pelo trim: o formato fica o da planilha, sem a
+-- regra do lacre azul dos Espécimes, e o clean não o valida, por isso ele não entra no needs_review.
 --
 -- Resumo da query (CTEs encadeadas, cada passo lê só o anterior):
 --   numbered:   numera as linhas do staging (rn) na ordem da planilha;
@@ -38,7 +40,8 @@ normalized AS (
         {measure}(gbh_cm, NULL) AS gbh_cm,
         {measure}(dbh_cm, NULL) AS dbh_cm,
         {measure}(bole_height_m, {height_serial_min}) AS bole_height_m,
-        {measure}(total_height_m, {height_serial_min}) AS total_height_m
+        {measure}(total_height_m, {height_serial_min}) AS total_height_m,
+        nullif(trim(registration_number), '') AS registration_number
     FROM numbered
 ),
 parsed AS (
@@ -90,6 +93,7 @@ SELECT
     dbh_cm.value AS dbh_cm,
     bole_height_m.value AS bole_height_m,
     total_height_m.value AS total_height_m,
+    registration_number,
     measurement_status,
     coalesce(parse_status NOT IN ({accepted_statuses}), TRUE)
         OR measurement_status <> {status_measurement_ok} AS needs_review

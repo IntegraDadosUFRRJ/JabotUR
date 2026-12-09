@@ -75,7 +75,7 @@ FIELD = InventorySheet(
     [
         *_LINEAGE_COLUMNS, *_NAME_COLUMNS,
         "vernacular_name", "gps_point", "latitude", "longitude", "flower", "fruit",
-        "gbh_cm", "dbh_cm", "bole_height_m", "total_height_m",
+        "gbh_cm", "dbh_cm", "bole_height_m", "total_height_m", "registration_number",
         *_FLAG_COLUMNS,
     ],
 )
