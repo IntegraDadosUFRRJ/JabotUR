@@ -147,7 +147,7 @@ Table occurrence_arboretum {
   id_sector bigint [ref: >? sector.id]
   registration_number text
   location_description text  // ausente -> NULL, não string "N/A" (ver ADR-0008)
-  height_m double precision
+  height_m "double precision"
 }
 
 Table occurrence_inventory {
@@ -156,8 +156,8 @@ Table occurrence_inventory {
   gps_point text
   flower boolean
   fruit boolean
-  bole_height_m double precision
-  total_height_m double precision
+  bole_height_m "double precision"
+  total_height_m "double precision"
 }
 
 // Medida por fuste (PK composta, com dado próprio; não é associativa).
@@ -165,7 +165,7 @@ Table occurrence_inventory {
 Table stem_measurement {
   id_occurrence bigint [ref: > occurrence_inventory.id]
   stem_number bigint
-  gbh_cm double precision
+  gbh_cm "double precision"
 
   indexes {
     (id_occurrence, stem_number) [pk]
@@ -344,7 +344,7 @@ Table cln_arboretum_citations {
   infraspecific varchar
   author varchar
   identification_qualifier varchar
-  quantity double precision
+  quantity "double precision"
 }
 
 Table stg_arboretum_specimens {
