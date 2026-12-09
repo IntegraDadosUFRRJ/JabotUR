@@ -128,6 +128,7 @@ ARBORETUM_INVENTORY_FIELD_COLUMN_MAP = {
     "DAP (cm)": "dbh_cm",
     "Hc (m)": "bole_height_m",
     "Ht (m)": "total_height_m",
+    "Lacre completo (TCC)": "registration_number",
 }
 
 # Um fuste por linha: o Número só aparece na primeira linha de cada árvore
