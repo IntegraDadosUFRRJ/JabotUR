@@ -23,8 +23,10 @@
 // (`scripts/db/schema.sql` e `scripts/config.py`), estão implementadas as tabelas:
 // `phylum`, `family`, `genus`, `species`, `author`, `identification_status`, `life_form`,
 // `plot`, `remark`, `substrate`, `occurrence_remark`, `occurrence_substrate`, `occurrence`,
-// `occurrence_bryophyte`, `occurrence_arboretum`, `reproductive_status`, `sector` e
-// `bibliographic_citation` (cobrindo SPP, Arboreto — Citações e Arboreto — Espécimes).
+// `occurrence_bryophyte`, `occurrence_arboretum`, `occurrence_inventory`, `stem_measurement`,
+// `reproductive_status`, `sector`, `bibliographic_citation`, `lineage`, `occurrence_lineage` e
+// `bibliographic_citation_lineage` (cobrindo SPP, Arboreto — Citações, Arboreto — Espécimes e
+// o esquema do Inventário).
 // As demais tabelas constam neste DER como especificação alvo:
 //   - Arboreto — Canteiro C (staging/clean já no repositório; falta o load): `species_status`, `conservation_status`, `phytogeographic_domain`, `species_domain`;
 //   - Arboreto — Lista Completa Sps (recebido, integração não iniciada): `country`, `state`, `species_country`, `species_state`, `species_geographic_area`.
@@ -94,9 +96,9 @@ Table substrate {
 }
 
 // occurrence_remark / occurrence_substrate: renomeadas de coleta_* pelo ADR-0010.
-// Alvo da referência é occurrence_bryophyte.id (ver `scripts/db/schema.sql`).
+// occurrence_remark aponta para occurrence.id (ADR-0016); occurrence_substrate segue apontando para occurrence_bryophyte.id.
 Table occurrence_remark {
-  id_occurrence bigint [ref: > occurrence_bryophyte.id]
+  id_occurrence bigint [ref: > occurrence.id]
   id_remark bigint [ref: > remark.id]
 
   indexes {
@@ -119,19 +121,16 @@ Table occurrence_substrate {
 
 Table occurrence {
   id bigint [pk]
-  id_species bigint [ref: >? species.id]  // nullable para ocorrências de Espécimes sem identificação (load_arboretum_specimens.py)
-  basis_of_record text  // 'PreservedSpecimen' (SPP), 'LivingSpecimen' (arboreto)
+  id_species bigint [ref: >? species.id]  // nullable para ocorrências de Espécimes sem identificação (load_arboretum_specimens.py) e árvores mortas do Inventário
+  basis_of_record text  // 'PreservedSpecimen' (SPP), 'LivingSpecimen' (arboreto/inventário), 'HumanObservation' (árvore morta)
   identification_qualifier text  // "cf."/"aff." (ver ADR-0006)
-  origin_file text
-  origin_sheet text  // nullable: NULL pras linhas do SPP (1 arquivo = 1 aba lá); obrigatório a partir do arboreto, mesmo motivo do ADR-0007
-  origin_row bigint
-  // Chave de idempotência: índice único `occurrence_uniq_origin` sobre (origin_file, coalesce(origin_sheet, ''), origin_row) em `scripts/db/schema.sql`
+  coordinates "geography(Point, 4326)"  // PostGIS WGS84; aceita NULL para fontes/registros sem ponto (SPP, Espécimes, árvore morta; ADR-0016)
 
   indexes {
-    (origin_file, origin_sheet, origin_row) [unique, name: 'occurrence_uniq_origin']
+    coordinates [name: 'occurrence_coordinates_gist', note: 'índice GiST']
   }
 
-  note: 'Auditoria de implementação vs DER: o carregador do SPP (`load_spp_bryophytes.py`) preenche `basis_of_record` e `identification_qualifier` (e não preenche `origin_sheet`); o de Espécimes (`load_arboretum_specimens.py`) preenche os três e grava `id_species = NULL` quando a ocorrência vem sem gênero e sem epíteto. Unicidade de origem garantida em `scripts/db/schema.sql` pelo índice `occurrence_uniq_origin` sobre `(origin_file, COALESCE(origin_sheet, \'\'), origin_row)`. A população ou externalização do lineage está prevista conforme ADR-0011.'
+  note: 'Auditoria de implementação vs DER: `load_spp_bryophytes.py` e `load_arboretum_specimens.py` populam `occurrence` e registram a origem via `lineage` + `occurrence_lineage` (ADR-0011 / ADR-0016). Em Espécimes, ocorrências sem gênero e sem epíteto entram com `id_species = NULL`.'
 }
 
 Table occurrence_bryophyte {
@@ -148,7 +147,29 @@ Table occurrence_arboretum {
   id_sector bigint [ref: >? sector.id]
   registration_number text
   location_description text  // ausente -> NULL, não string "N/A" (ver ADR-0008)
-  height_m double precision
+  height_m "double precision"
+}
+
+Table occurrence_inventory {
+  id bigint [pk, ref: - occurrence.id]
+  registration_number text
+  gps_point text
+  flower boolean
+  fruit boolean
+  bole_height_m "double precision"
+  total_height_m "double precision"
+}
+
+// Medida por fuste (PK composta, com dado próprio; não é associativa).
+// Fuste só existe para árvore do inventário: FK para occurrence_inventory, não para occurrence.
+Table stem_measurement {
+  id_occurrence bigint [ref: > occurrence_inventory.id]
+  stem_number bigint
+  gbh_cm "double precision"
+
+  indexes {
+    (id_occurrence, stem_number) [pk]
+  }
 }
 
 Table reproductive_status {
@@ -238,10 +259,39 @@ Table bibliographic_citation {
   source text  // 'Monografia Gabriel', 'Livro Pesquisas no JB', 'JABOT'
   quantity bigint
   identification_qualifier text  // ver ADR-0006
-  origin_file text
-  origin_sheet text
-  origin_row bigint
-  // Chave de idempotência: (origin_file, origin_sheet, origin_row) (ver ADR-0007)
+  // Rastreabilidade e idempotência via `lineage` + `bibliographic_citation_lineage` (ADR-0007 / ADR-0016)
+}
+
+// Linhagem: linha da planilha que originou cada fato, ligada pelas pontes *_lineage (ADR-0011 / ADR-0016).
+// Unicidade em scripts/db/schema.sql por dois índices únicos parciais (padrão ADR-0002):
+//   - lineage_uniq_with_sheet (origin_file, origin_sheet, origin_row) WHERE origin_sheet IS NOT NULL
+//   - lineage_uniq_without_sheet (origin_file, origin_row) WHERE origin_sheet IS NULL
+Table lineage {
+  id bigint [pk]
+  origin_file text [not null]
+  origin_sheet text  // aceita NULL (o SPP não grava aba); nas fontes multiaba, garantida pelo teste test_multisheet_origin_sheet_is_not_null
+  origin_row bigint [not null]
+}
+
+// Pontes fato -> linhagem (1:N do fato para lineage; UNIQUE em id_lineage garante no máximo um fato por linha de origem)
+Table occurrence_lineage {
+  id_occurrence bigint [ref: > occurrence.id]
+  id_lineage bigint [ref: > lineage.id]
+
+  indexes {
+    (id_occurrence, id_lineage) [pk]
+    id_lineage [unique, name: 'occurrence_lineage_uniq_lineage']
+  }
+}
+
+Table bibliographic_citation_lineage {
+  id_bibliographic_citation bigint [ref: > bibliographic_citation.id]
+  id_lineage bigint [ref: > lineage.id]
+
+  indexes {
+    (id_bibliographic_citation, id_lineage) [pk]
+    id_lineage [unique, name: 'bibliographic_citation_lineage_uniq_lineage']
+  }
 }
 
 
@@ -294,7 +344,7 @@ Table cln_arboretum_citations {
   infraspecific varchar
   author varchar
   identification_qualifier varchar
-  quantity double precision
+  quantity "double precision"
 }
 
 Table stg_arboretum_specimens {
@@ -499,20 +549,22 @@ Dep occurrence_arboretum_location_lineage {
   note: 'ausente -> NULL, não "N/A" (ADR-0008)'
 }
 
-Dep bibliographic_citation_lineage {
+Dep bibliographic_citation_fields_lineage {
   cln_arboretum_citations.quantity -> bibliographic_citation.quantity
   cln_arboretum_citations.identification_qualifier -> bibliographic_citation.identification_qualifier
 
-  note: 'chave de idempotência (origin_file, origin_sheet, origin_row) não mostrada aqui por ser metadado de linhagem, não valor de negócio (ver ADR-0007)'
+  note: 'rastreabilidade e idempotência resolvidas via lineage + bibliographic_citation_lineage (ver ADR-0007 e ADR-0016)'
 }
 
 // --- clean -> occurrence e satélites (vínculo de tabela inteira: natural key composta, não 1 coluna) ---
 
-Dep: cln_spp_bryophytes -> occurrence [note: 'get-or-create por (origin_file, origin_sheet, origin_row) via occurrence_uniq_origin (origin_sheet = NULL); basis_of_record fixo = PreservedSpecimen']
-Dep: cln_arboretum_specimens -> occurrence [note: 'get-or-create por (origin_file, origin_sheet, origin_row) via occurrence_uniq_origin; basis_of_record fixo = LivingSpecimen']
+Dep: cln_spp_bryophytes -> occurrence [note: 'idempotência via lineage + occurrence_lineage (sem aba no SPP); basis_of_record fixo = PreservedSpecimen']
+Dep: cln_arboretum_specimens -> occurrence [note: 'idempotência via lineage + occurrence_lineage; basis_of_record fixo = LivingSpecimen']
 Dep: cln_canteiro_c -> occurrence [note: 'basis_of_record fixo = LivingSpecimen']
 
 Dep: occurrence -> occurrence_bryophyte [note: '1:1, colunas exclusivas de briófita']
 Dep: occurrence -> occurrence_arboretum [note: '1:1, populado por Espécimes e Canteiro C']
+Dep: occurrence -> occurrence_inventory [note: '1:1, colunas exclusivas do Inventário']
+Dep: occurrence_inventory -> stem_measurement [note: '1:N, medidas por fuste do Inventário']
 Dep: occurrence -> occurrence_substrate
 Dep: occurrence -> occurrence_remark

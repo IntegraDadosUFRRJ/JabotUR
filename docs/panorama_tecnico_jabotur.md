@@ -30,8 +30,9 @@ base PostgreSQL normalizada e única. Requisitos centrais:
   staging com `read_xlsx(..., all_varchar=true, stop_at_empty=false)`
   (`scripts/staging/xlsx_sheet.py`) e lê/grava no Postgres anexado via `ATTACH`
   (`scripts/db/db_utils.py`); **pandas** restrito ao Canteiro C; **openpyxl**
-  usado só nos testes; **PostgreSQL** como único armazenamento persistente
-  (staging, clean, tabelas finais), com o esquema inicializado por
+  usado só nos testes; **PostgreSQL** com a extensão **PostGIS** (obrigatória
+  desde o ADR-0016, para `occurrence.coordinates`) como único armazenamento
+  persistente (staging, clean, tabelas finais), com o esquema inicializado por
   `scripts/db/init_postgres.py` a partir de `scripts/db/schema.sql` via
   SQLAlchemy + `psycopg2`.
 
@@ -52,7 +53,7 @@ base PostgreSQL normalizada e única. Requisitos centrais:
 ### Em desenvolvimento / especificado
 
 - **Arboreto — Canteiro C**: pipeline já mapeado estruturalmente no DER e ADRs (`species_status`, `conservation_status` com regra "na" -> código IUCN `NA` via ADR-0005, `phytogeographic_domain`). Os scripts `stage_arboreto_canteiro_c.py` e `clean_arboreto_canteiro_c.py` já existem no repositório (vieram da `main`), faltando o load e a migração para o padrão sem DataFrame.
-- **Inventário do JB (Gabriel)**: staging e clean das três abas (`CAP_Coluna`, `tabela_campo_coordenadas` e `Atualizada`) prontos em DuckDB (`stage_arboretum_inventory.py` e `clean_arboretum_inventory.py`), faltando o load.
+- **Inventário do JB (Gabriel)**: staging e clean das três abas (`CAP_Coluna`, `tabela_campo_coordenadas` e `Atualizada`) prontos em DuckDB (`stage_arboretum_inventory.py` e `clean_arboretum_inventory.py`); o esquema (`occurrence.coordinates`, `occurrence_inventory`, `stem_measurement`) e a linhagem já existem, faltando o load.
 
 ### Recebido, integração não iniciada
 
@@ -82,11 +83,12 @@ base PostgreSQL normalizada e única. Requisitos centrais:
 | NULL verdadeiro, nunca placeholder "N/A" | ADR-0008 |
 | Regra de prevalência do lacre azul | ADR-0009 |
 | Nomenclatura em inglês, retroativa | ADR-0010 |
-| `lineage` em tabela própria | ADR-0011 |
+| `lineage` em tabela própria, ligada aos fatos por pontes | ADR-0011, ADR-0016 |
 | Linhas de totais e linhas ocultas sinalizadas | ADR-0012 |
 | Troca do pandas pelo DuckDB | ADR-0013 |
 | Esquema explícito, FKs e banco de teste | ADR-0014 |
 | Autor na chave da espécie | ADR-0015 |
+| Inventário do Gabriel, coordenada em `occurrence` e tabelas `occurrence_inventory` e `stem_measurement` | ADR-0016 |
 
 Convenções que não chegam a ser decisão de schema (ficam aqui mesmo):
 
@@ -94,10 +96,12 @@ Convenções que não chegam a ser decisão de schema (ficam aqui mesmo):
   todas as tabelas e colunas das fontes integradas seguem inglês/Darwin Core.
 - **Convenção de arquivo**: `stage_<fonte>.py` / `clean_<fonte>.py` /
   `load_<fonte>.py`.
-- **Lineage com prefixo `_`** (`_source_file`, `_source_sheet`,
-  `_source_row`, `_loaded_at`) lido como `list[dict]` via
+- **Colunas de origem do staging, com prefixo `_`** (`_source_file`,
+  `_source_sheet`, `_source_row`, `_loaded_at`; a origem das tabelas finais
+  fica na tabela `lineage`, ADR-0016), lidas como `list[dict]` via
   `db_utils.read_rows`, sempre com `ORDER BY` explícito (`*_SOURCE_ORDER` no
-  staging/clean ou `id` nas tabelas finais).
+  staging/clean, `id` nas tabelas finais e a chave primária nas pontes, que
+  não têm `id`).
 - **Nada de literal hardcoded fora de `config.py`**, nomes de coluna,
   tabela, aba.
 - **SQL dos cleans em arquivo `.sql` ao lado do módulo**
@@ -128,6 +132,7 @@ Arboreto — Espécimes.
 ## 6. Débito técnico conhecido
 
 Os débitos técnicos ativos do projeto estão mapeados no painel de Issues do repositório no GitHub. Consulte as issues para visualizar os problemas conhecidos e as decisões de implementação.
+
 ## 7. Próximos passos
 
 1. Implementar pipeline de Canteiro C (conforme especificação no DER e dicionário; checklist da seção 5 + validação contra Postgres real).
