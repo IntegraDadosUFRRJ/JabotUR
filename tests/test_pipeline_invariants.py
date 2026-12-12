@@ -50,6 +50,7 @@ FINAL_TABLES = [
     config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE,
     config.TB_OCCURRENCE_INVENTORY,
     config.TB_STEM_MEASUREMENT,
+    config.TB_REVIEW_ITEM,
 ]
 
 STAGE_TO_CLEAN = [
@@ -811,17 +812,50 @@ class TestPipelineInvariants(unittest.TestCase):
         self.assertEqual(not_contiguous, 0)
         self.assertEqual(with_stems, satellites)
 
-    def test_inventory_needs_review_iff_reason(self):
+    def test_inventory_review_items_are_the_tree_reasons(self):
+        # Toda árvore com motivo tem exatamente as pendências do ETL abertas correspondentes,
+        # e só elas: nada resolvido depois de duas rodadas iguais, nada fora do Inventário
+        by_origin = self._inventory_occurrence_by_origin()
+        separator = config.ARBORETUM_INVENTORY_REVIEW_REASON_SEPARATOR
+        expected = [
+            (by_origin[tree["tree_key"]], reason, config.REVIEW_ITEM_STATUS_OPEN)
+            for tree in self._inventory().trees if tree["review_reason"] is not None
+            for reason in tree["review_reason"].split(separator)
+        ]
         with self.engine.connect() as conn:
-            flagged, incoherent = conn.execute(
+            loaded = conn.execute(
                 text(
-                    f"SELECT count(*) FILTER (WHERE needs_review), "
-                    f"count(*) FILTER (WHERE needs_review <> (review_reason IS NOT NULL)) "
-                    f'FROM "{config.TB_OCCURRENCE_INVENTORY}"'
+                    f'SELECT id_occurrence, reason, status FROM "{config.TB_REVIEW_ITEM}" '
+                    f"WHERE source = :etl"
+                ),
+                {"etl": config.REVIEW_ITEM_SOURCE_ETL},
+            ).all()
+        self.assertTrue(expected)
+        self.assertEqual(sorted(expected), sorted(tuple(row) for row in loaded))
+
+    def test_review_item_points_to_exactly_one_record(self):
+        with self.engine.connect() as conn:
+            bad = _scalar(
+                conn,
+                f'SELECT count(*) FROM "{config.TB_REVIEW_ITEM}" '
+                f"WHERE (id_occurrence IS NULL) = (id_bibliographic_citation IS NULL)",
+            )
+        self.assertEqual(bad, 0)
+
+    def test_occurrence_inventory_has_no_review_columns(self):
+        # A revisão mora em review_item; o needs_review das cln_* é interno do ETL
+        with self.engine.connect() as conn:
+            columns = {
+                row[0] for row in conn.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema = 'public' AND table_name = :t"
+                    ),
+                    {"t": config.TB_OCCURRENCE_INVENTORY},
                 )
-            ).one()
-        self.assertGreater(flagged, 0)
-        self.assertEqual(incoherent, 0)
+            }
+        self.assertTrue(columns)
+        self.assertEqual(set(), columns & {"needs_review", "review_reason"})
 
     # --- Coerência da sinalização (sem teto: needs_review é a lista dos curadores) ---
 

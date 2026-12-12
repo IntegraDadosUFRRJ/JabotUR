@@ -5,7 +5,8 @@ occurrence:
   - occurrence (base) + occurrence_inventory (satélite, também para a árvore morta);
   - stem_measurement (um registro por fuste);
   - lineage + occurrence_lineage: todas as linhas de origem da árvore (N:1);
-  - occurrence.coordinates das árvores com latitude e longitude.
+  - occurrence.coordinates das árvores com latitude e longitude;
+  - review_item: uma pendência do ETL por árvore e motivo, aberta e resolvida pela carga.
 
 A carga não muda nenhuma regra da consolidação: grava o que ela devolve. As linhas do log
 da consolidação não entram no banco; ficam só na saída do load.
@@ -88,8 +89,6 @@ def build_occurrence_inventory(existing_keys_to_id: dict, next_id: int, trees: l
                 "fruit": tree["fruit"],
                 "bole_height_m": tree["bole_height_m"],
                 "total_height_m": tree["total_height_m"],
-                "needs_review": tree["needs_review"],
-                "review_reason": tree["review_reason"],
             }
         )
         stem_rows.extend(
@@ -99,6 +98,67 @@ def build_occurrence_inventory(existing_keys_to_id: dict, next_id: int, trees: l
         if tree["latitude"] is not None and tree["longitude"] is not None:
             points.append((occurrence_id, tree["longitude"], tree["latitude"]))
     return occurrence_rows, satellite_rows, stem_rows, points, tree_ids
+
+
+def _tree_reasons(tree: dict) -> list[str]:
+    # A consolidação junta os motivos já ordenados; a pendência guarda um por linha
+    if tree["review_reason"] is None:
+        return []
+    return tree["review_reason"].split(config.ARBORETUM_INVENTORY_REVIEW_REASON_SEPARATOR)
+
+
+def _review_item_row(item_id, occurrence_id, reason, note, status) -> dict:
+    # Mesma ordem de colunas em toda linha: o upsert_rows exige
+    return {
+        "id": item_id,
+        "id_occurrence": occurrence_id,
+        "id_bibliographic_citation": None,
+        "reason": reason,
+        "note": note,
+        "source": config.REVIEW_ITEM_SOURCE_ETL,
+        "status": status,
+    }
+
+
+def build_review_items(existing_items: list[dict], next_id: int, trees: list[dict], tree_ids: dict) -> list[dict]:
+    """Linhas de review_item a gravar: só as novas e as que mudam de status.
+    existing_items: review_item já gravado. Só as pendências do ETL das ocorrências desta
+    carga entram na decisão; as manuais e as de outras fontes nunca são tocadas.
+    Uma pendência por (árvore, motivo):
+      - motivo que continua: a linha fica como está, ou reabre se estava resolvida;
+      - motivo que sumiu da árvore: a linha passa a resolvida (nada é apagado);
+      - motivo novo: linha nova, com id a partir de next_id, na ordem das árvores e dos motivos.
+    A árvore que sumiu da planilha não é desta carga: as pendências dela ficam como estão,
+    porque fechá-las esconderia o sumiço.
+    """
+    load_occurrence_ids = set(tree_ids.values())
+    etl_items = [
+        item for item in existing_items
+        if item["source"] == config.REVIEW_ITEM_SOURCE_ETL
+        and taxonomy._none_if_nan(item["id_occurrence"]) in load_occurrence_ids
+    ]
+    items_by_key = {(item["id_occurrence"], item["reason"]): item for item in etl_items}
+
+    rows, current_keys = [], set()
+    for tree in trees:
+        occurrence_id = tree_ids[tree["tree_key"]]
+        for reason in _tree_reasons(tree):
+            current_keys.add((occurrence_id, reason))
+            item = items_by_key.get((occurrence_id, reason))
+            if item is None:
+                rows.append(_review_item_row(next_id, occurrence_id, reason, None, config.REVIEW_ITEM_STATUS_OPEN))
+                next_id += 1
+            elif item["status"] != config.REVIEW_ITEM_STATUS_OPEN:
+                rows.append(_review_item_row(
+                    item["id"], occurrence_id, reason, item["note"], config.REVIEW_ITEM_STATUS_OPEN
+                ))
+    for item in etl_items:
+        key = (item["id_occurrence"], item["reason"])
+        if key not in current_keys and item["status"] != config.REVIEW_ITEM_STATUS_RESOLVED:
+            rows.append(_review_item_row(
+                item["id"], item["id_occurrence"], item["reason"], item["note"], config.REVIEW_ITEM_STATUS_RESOLVED
+            ))
+    return rows
 
 
 def build_links(links: list[tuple], tree_ids: dict) -> list[tuple]:
@@ -138,6 +198,11 @@ def populate_normalized_tables() -> None:
         lineage_rows, lineage_ids = lineage.build_lineage_rows(lineage_ids, [key for key, _ in links])
         occurrence_lineage_rows = lineage.build_bridge_rows("id_occurrence", links, lineage_ids)
 
+        # review_item é compartilhada com as pendências manuais: o próximo id vem da tabela inteira
+        existing_items = db_utils.read_rows(con, config.TB_REVIEW_ITEM)
+        next_item_id = (max(item["id"] for item in existing_items) + 1) if existing_items else 1
+        review_item_rows = build_review_items(existing_items, next_item_id, trees, tree_ids)
+
         # A ordem respeita as chaves estrangeiras: o Postgres as confere a cada comando
         upsert_tables = {
             config.TB_PHYLUM: phylum_dim,
@@ -148,6 +213,7 @@ def populate_normalized_tables() -> None:
             config.TB_LINEAGE: lineage_rows,
             config.TB_OCCURRENCE: occurrence_rows,
             config.TB_OCCURRENCE_INVENTORY: satellite_rows,
+            config.TB_REVIEW_ITEM: review_item_rows,
         }
         for table_name, table_rows in upsert_tables.items():
             db_utils.upsert_rows(con, table_name, table_rows)
