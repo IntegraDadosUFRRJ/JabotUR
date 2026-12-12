@@ -15,6 +15,7 @@ from sqlalchemy import text
 import scripts.config as config
 from scripts import run_pipeline
 from scripts.db import db_utils
+from scripts.load import inventory_trees
 from scripts.transforms import epithet
 from scripts.config import (
     PARSE_STATUS_GENUS_ONLY,
@@ -47,13 +48,6 @@ FINAL_TABLES = [
     config.TB_LINEAGE,
     config.TB_OCCURRENCE_LINEAGE,
     config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE,
-    config.TB_OCCURRENCE_INVENTORY,
-    config.TB_STEM_MEASUREMENT,
-]
-
-# Tabelas finais que nenhum load preenche ainda: precisam ficar vazias. A carga do
-# Inventário as tira daqui, e o teste de idempotência passa a exigir linhas nelas
-NOT_LOADED_YET = [
     config.TB_OCCURRENCE_INVENTORY,
     config.TB_STEM_MEASUREMENT,
 ]
@@ -309,6 +303,7 @@ class TestPipelineInvariants(unittest.TestCase):
                 SELECT count(*) FROM "{config.TB_OCCURRENCE}" o
                 WHERE (EXISTS (SELECT 1 FROM "{config.TB_OCCURRENCE_ARBORETUM}" a WHERE a.id = o.id))::int
                     + (EXISTS (SELECT 1 FROM "{config.TB_OCCURRENCE_BRYOPHYTE}" b WHERE b.id = o.id))::int
+                    + (EXISTS (SELECT 1 FROM "{config.TB_OCCURRENCE_INVENTORY}" i WHERE i.id = o.id))::int
                     <> 1
                 """,
             )
@@ -319,11 +314,8 @@ class TestPipelineInvariants(unittest.TestCase):
     def test_second_run_changes_no_final_table(self):
         for table in FINAL_TABLES:
             with self.subTest(table=table):
-                if table in NOT_LOADED_YET:
-                    self.assertEqual(self.first_snapshot[table][0], 0)
-                else:
-                    # Tabela vazia daria md5 NULL nas duas rodadas e passaria sem comparar nada
-                    self.assertGreater(self.first_snapshot[table][0], 0)
+                # Tabela vazia daria md5 NULL nas duas rodadas e passaria sem comparar nada
+                self.assertGreater(self.first_snapshot[table][0], 0)
                 self.assertEqual(self.first_snapshot[table], self.second_snapshot[table])
 
     def test_second_run_keeps_layer_counts(self):
@@ -379,7 +371,7 @@ class TestPipelineInvariants(unittest.TestCase):
 
     def test_current_sources_have_one_lineage_per_fact(self):
         # SPP, Espécimes e Citações são 1:1 (uma linha da planilha por fato); o Inventário
-        # vai ligar várias linhas a um fato, por isso o filtro por fonte. A fonte sai da
+        # liga várias linhas a um fato, por isso o filtro por fonte. A fonte sai da
         # satélite: a árvore viva do Inventário também é LivingSpecimen
         current_sources = {
             config.TB_OCCURRENCE: (
@@ -429,24 +421,25 @@ class TestPipelineInvariants(unittest.TestCase):
         self.assertEqual(not_one, 0)
 
     def test_multisheet_origin_sheet_is_not_null(self):
-        # ADR-0007: em Citações e Espécimes a aba faz parte da origem. O banco aceita aba
-        # NULL (é a do SPP), e o COALESCE da unicidade esconderia a aba perdida
+        # ADR-0007: em Citações, Espécimes e Inventário a aba faz parte da origem. O banco
+        # aceita aba NULL (é a do SPP), e o COALESCE da unicidade esconderia a aba perdida.
+        # A fonte da ocorrência sai da satélite: o basis_of_record não separa Espécimes da
+        # árvore viva do Inventário, e a morta tem outro
         with self.engine.connect() as conn:
-            for name, sql, params in (
-                (config.TB_BIBLIOGRAPHIC_CITATION, f"SELECT count(*) FROM {CITATION_WITH_ORIGIN}", {}),
-                (
-                    config.ARBORETUM_SPECIMENS_BASIS_OF_RECORD,
-                    f"SELECT count(*) FROM {OCCURRENCE_WITH_ORIGIN} WHERE f.basis_of_record = :b",
-                    {"b": config.ARBORETUM_SPECIMENS_BASIS_OF_RECORD},
+            for name, sql in (
+                (config.TB_BIBLIOGRAPHIC_CITATION, f"SELECT count(*) FROM {CITATION_WITH_ORIGIN} WHERE TRUE"),
+                *(
+                    (
+                        satellite,
+                        f"SELECT count(*) FROM {OCCURRENCE_WITH_ORIGIN} "
+                        f'WHERE EXISTS (SELECT 1 FROM "{satellite}" s WHERE s.id = f.id)',
+                    )
+                    for satellite in (config.TB_OCCURRENCE_ARBORETUM, config.TB_OCCURRENCE_INVENTORY)
                 ),
             ):
                 with self.subTest(source=name):
-                    linked = _scalar(conn, sql, **params)
-                    without_sheet = _scalar(
-                        conn,
-                        sql + (" AND" if params else " WHERE") + " l.origin_sheet IS NULL",
-                        **params,
-                    )
+                    linked = _scalar(conn, sql)
+                    without_sheet = _scalar(conn, sql + " AND l.origin_sheet IS NULL")
                     self.assertGreater(linked, 0)
                     self.assertEqual(without_sheet, 0)
 
@@ -639,12 +632,14 @@ class TestPipelineInvariants(unittest.TestCase):
         self.assertEqual(loaded, expected)
 
     def test_null_species_occurrences_are_unparseable_specimens(self):
-        # Comparação de conjuntos de origem, não só de contagem
+        # Comparação de conjuntos de origem, não só de contagem. Só Espécimes: no Inventário
+        # a árvore morta também fica sem espécie (ver os testes do Inventário)
         with self.engine.connect() as conn:
             loaded = set(
                 conn.execute(
                     text(
                         f"SELECT l.origin_file, l.origin_sheet, l.origin_row::bigint FROM {OCCURRENCE_WITH_ORIGIN} "
+                        f'JOIN "{config.TB_OCCURRENCE_ARBORETUM}" a ON a.id = f.id '
                         f"WHERE f.id_species IS NULL"
                     )
                 ).all()
@@ -672,6 +667,159 @@ class TestPipelineInvariants(unittest.TestCase):
                 )
             ).all()
         self.assertEqual(duplicates, [])
+
+    # Inventário: a carga grava o que a consolidação devolve
+
+    @classmethod
+    def _inventory(cls) -> inventory_trees.InventoryTrees:
+        # Lida uma vez: a consolidação é a referência, e a carga não pode divergir dela
+        if not hasattr(cls, "_consolidated"):
+            with db_utils.postgres_duckdb() as con:
+                cls._consolidated = inventory_trees.consolidate_trees(
+                    *inventory_trees.load_inventory_rows(con)
+                )
+        return cls._consolidated
+
+    def _inventory_occurrence_by_origin(self) -> dict:
+        """{origem: id da occurrence} de todas as origens ligadas a uma árvore do Inventário."""
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    f"SELECT l.origin_file, l.origin_sheet, l.origin_row::bigint, f.id "
+                    f"FROM {OCCURRENCE_WITH_ORIGIN} "
+                    f'JOIN "{config.TB_OCCURRENCE_INVENTORY}" i ON i.id = f.id'
+                )
+            ).all()
+        return {(file, sheet, row): id_occurrence for file, sheet, row, id_occurrence in rows}
+
+    def test_inventory_has_one_occurrence_per_tree(self):
+        trees = self._inventory().trees
+        by_origin = self._inventory_occurrence_by_origin()
+        with self.engine.connect() as conn:
+            satellites = {
+                row[0] for row in conn.execute(text(f'SELECT id FROM "{config.TB_OCCURRENCE_INVENTORY}"'))
+            }
+        tree_ids = [by_origin.get(tree["tree_key"]) for tree in trees]
+        self.assertTrue(trees)
+        self.assertNotIn(None, tree_ids)
+        self.assertEqual(len(trees), len(set(tree_ids)))
+        self.assertEqual(set(tree_ids), satellites)
+
+    def test_inventory_links_are_in_the_bridge_with_their_tree(self):
+        # Cada vínculo da consolidação aparece uma vez (a origem é única em lineage) e
+        # aponta para a mesma occurrence da linha que identifica a árvore
+        links = self._inventory().links
+        by_origin = self._inventory_occurrence_by_origin()
+        self.assertEqual({origin for origin, _ in links}, set(by_origin))
+        self.assertEqual(len(links), len(by_origin))
+        for origin, tree_key in links:
+            with self.subTest(origin=origin):
+                self.assertEqual(by_origin[origin], by_origin[tree_key])
+
+    def test_inventory_log_rows_are_not_in_lineage(self):
+        log = self._inventory().log
+        with self.engine.connect() as conn:
+            total_rows = _scalar(
+                conn,
+                f'SELECT count(*) FROM "{config.CLN_ARBORETUM_INVENTORY_UPDATED_TABLE}" c '
+                f'JOIN "{config.TB_LINEAGE}" l ON l.origin_file = c."{config.SOURCE_FILE_COL}" '
+                f'AND l.origin_sheet = c."{config.SOURCE_SHEET_COL}" '
+                f'AND l.origin_row = c."{config.SOURCE_ROW_COL}" '
+                f"WHERE c.parse_status = :s",
+                s=config.PARSE_STATUS_TOTAL_ROW,
+            )
+        self.assertEqual(total_rows, 0)
+        self.assertTrue(log)
+        self.assertEqual(set(), {entry["origin_key"] for entry in log} & set(self._inventory_occurrence_by_origin()))
+
+    def test_inventory_dead_tree_has_no_species_and_no_point(self):
+        dead = sum(tree["is_dead"] for tree in self._inventory().trees)
+        with self.engine.connect() as conn:
+            loaded_dead, with_species, with_point = conn.execute(
+                text(
+                    f'SELECT count(*), count(o.id_species), count(o.coordinates) FROM "{config.TB_OCCURRENCE}" o '
+                    f'JOIN "{config.TB_OCCURRENCE_INVENTORY}" i ON i.id = o.id '
+                    f"WHERE o.basis_of_record = :b"
+                ),
+                {"b": config.ARBORETUM_INVENTORY_DEAD_TREE_BASIS_OF_RECORD},
+            ).one()
+        self.assertGreater(dead, 0)
+        self.assertEqual(loaded_dead, dead)
+        self.assertEqual(with_species, 0)
+        self.assertEqual(with_point, 0)
+
+    def test_inventory_null_species_is_dead_or_unnamed(self):
+        # Fora a morta, só a árvore sem gênero e sem epíteto fica sem espécie: nome que não
+        # resolve faz o load falhar, então não pode aparecer aqui
+        expected = {
+            tree["tree_key"] for tree in self._inventory().trees
+            if tree["is_dead"] or (tree["genus"] is None and tree["epithet"] is None)
+        }
+        by_origin = self._inventory_occurrence_by_origin()
+        with self.engine.connect() as conn:
+            null_ids = {
+                row[0] for row in conn.execute(
+                    text(
+                        f'SELECT o.id FROM "{config.TB_OCCURRENCE}" o '
+                        f'JOIN "{config.TB_OCCURRENCE_INVENTORY}" i ON i.id = o.id WHERE o.id_species IS NULL'
+                    )
+                )
+            }
+        self.assertTrue(expected)
+        self.assertEqual(null_ids, {by_origin[tree_key] for tree_key in expected})
+
+    def test_inventory_point_is_the_field_coordinate(self):
+        # A viva com linha de tabela_campo tem o ponto do clean dessa linha; a comparação é
+        # exata porque o load manda o repr do float (ver coordinates.py)
+        with self.engine.connect() as conn:
+            expected, matching = conn.execute(
+                text(
+                    f"SELECT count(*), count(*) FILTER (WHERE ST_X(f.coordinates::geometry) = c.longitude "
+                    f"AND ST_Y(f.coordinates::geometry) = c.latitude) "
+                    f"FROM {OCCURRENCE_WITH_ORIGIN} "
+                    f'JOIN "{config.CLN_ARBORETUM_INVENTORY_FIELD_TABLE}" c '
+                    f'ON c."{config.SOURCE_FILE_COL}" = l.origin_file '
+                    f'AND c."{config.SOURCE_SHEET_COL}" = l.origin_sheet '
+                    f'AND c."{config.SOURCE_ROW_COL}" = l.origin_row '
+                    f"WHERE f.basis_of_record = :b AND c.latitude IS NOT NULL AND c.longitude IS NOT NULL"
+                ),
+                {"b": config.ARBORETUM_SPECIMENS_BASIS_OF_RECORD},
+            ).one()
+            with_point = _scalar(
+                conn,
+                f'SELECT count(o.coordinates) FROM "{config.TB_OCCURRENCE}" o '
+                f'JOIN "{config.TB_OCCURRENCE_INVENTORY}" i ON i.id = o.id',
+            )
+        self.assertGreater(expected, 0)
+        self.assertEqual(matching, expected)
+        # Nenhuma outra árvore tem ponto: a só de Atualizada e a morta ficam NULL
+        self.assertEqual(with_point, expected)
+
+    def test_inventory_stem_numbers_are_contiguous(self):
+        with self.engine.connect() as conn:
+            satellites = _scalar(conn, f'SELECT count(*) FROM "{config.TB_OCCURRENCE_INVENTORY}"')
+            not_contiguous = _scalar(
+                conn,
+                f'SELECT count(*) FROM (SELECT id_occurrence FROM "{config.TB_STEM_MEASUREMENT}" '
+                f"GROUP BY id_occurrence HAVING min(stem_number) <> 1 OR max(stem_number) <> count(*)) s",
+            )
+            with_stems = _scalar(
+                conn, f'SELECT count(DISTINCT id_occurrence) FROM "{config.TB_STEM_MEASUREMENT}"'
+            )
+        self.assertEqual(not_contiguous, 0)
+        self.assertEqual(with_stems, satellites)
+
+    def test_inventory_needs_review_iff_reason(self):
+        with self.engine.connect() as conn:
+            flagged, incoherent = conn.execute(
+                text(
+                    f"SELECT count(*) FILTER (WHERE needs_review), "
+                    f"count(*) FILTER (WHERE needs_review <> (review_reason IS NOT NULL)) "
+                    f'FROM "{config.TB_OCCURRENCE_INVENTORY}"'
+                )
+            ).one()
+        self.assertGreater(flagged, 0)
+        self.assertEqual(incoherent, 0)
 
     # --- Coerência da sinalização (sem teto: needs_review é a lista dos curadores) ---
 
