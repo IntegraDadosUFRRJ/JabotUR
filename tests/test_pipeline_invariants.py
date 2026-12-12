@@ -95,6 +95,8 @@ REFERENCES = [
     (config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE, "id_lineage", config.TB_LINEAGE),
     (config.TB_OCCURRENCE_INVENTORY, "id", config.TB_OCCURRENCE),
     (config.TB_STEM_MEASUREMENT, "id_occurrence", config.TB_OCCURRENCE_INVENTORY),
+    (config.TB_REVIEW_ITEM, "id_occurrence", config.TB_OCCURRENCE),
+    (config.TB_REVIEW_ITEM, "id_bibliographic_citation", config.TB_BIBLIOGRAPHIC_CITATION),
 ]
 
 # (fato, ponte, coluna do fato na ponte)

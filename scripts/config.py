@@ -187,8 +187,9 @@ ARBORETUM_INVENTORY_HEIGHT_EXCEL_SERIAL_MIN = 10000
 
 # === Inventário: consolidação da árvore a partir das três abas ===
 
-# Motivos de revisão da árvore consolidada, gravados no review_reason
-# (separados por ARBORETUM_INVENTORY_REVIEW_REASON_SEPARATOR)
+# Motivos de revisão da árvore consolidada: juntos no campo review_reason que a consolidação
+# devolve (não é coluna; separados por ARBORETUM_INVENTORY_REVIEW_REASON_SEPARATOR), e cada
+# um vira uma pendência em review_item
 # Linha casada num par (Número, Ponto GPS) repetido, desempatada pela ordem ou pelo CAP
 ARBORETUM_INVENTORY_REVIEW_AMBIGUOUS_PAIR = "ambiguous_pair"
 # Par repetido em que o CAP não confirmou nem a ordem nem a inversão: ficou a ordem
@@ -256,6 +257,17 @@ TB_OCCURRENCE_LINEAGE = "occurrence_lineage"
 TB_BIBLIOGRAPHIC_CITATION_LINEAGE = "bibliographic_citation_lineage"
 TB_OCCURRENCE_INVENTORY = "occurrence_inventory"
 TB_STEM_MEASUREMENT = "stem_measurement"
+TB_REVIEW_ITEM = "review_item"
+
+# === Pendências de revisão (review_item) ===
+# Pendência registrada pela carga; só a carga abre e resolve as suas
+REVIEW_ITEM_SOURCE_ETL = "etl"
+# Pendência cadastrada por uma pessoa; a carga nunca lê nem altera
+REVIEW_ITEM_SOURCE_MANUAL = "manual"
+# Pendência que ainda pede revisão
+REVIEW_ITEM_STATUS_OPEN = "open"
+# Pendência que deixou de valer; a linha fica, como histórico
+REVIEW_ITEM_STATUS_RESOLVED = "resolved"
 
 # === Constantes de negócio usadas na etapa clean ===
 
