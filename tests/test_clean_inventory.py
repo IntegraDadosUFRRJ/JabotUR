@@ -332,6 +332,20 @@ class NameAndStatusTests(unittest.TestCase):
         row = self.stems["5"]
         self.assertEqual((row["genus"], row["epithet"], row["infraspecific"]), ("Anadenanthera", "colubrina", "var. cebil"))
 
+    def test_morphospecies_name_goes_to_epithet(self):
+        # Como em Citações e Espécimes: sem gênero, com o nome normalizado no epíteto, para
+        # a carga criar a espécie com o sufixo de origem (ADR-0003)
+        for sheet in (STEMS, FIELD, UPDATED):
+            with self.subTest(sheet=sheet.clean_table):
+                row = _by_row(_transform_rows(sheet, [
+                    _row(sheet, 2, number="80", family="Fabaceae", genus="Morfo-Espécie", epithet="1"),
+                ]))["2"]
+                self.assertEqual(row["parse_status"], config.PARSE_STATUS_MORPHOSPECIES)
+                self.assertIsNone(row["genus"])
+                self.assertIsNotNone(row["name_normalized"])
+                self.assertEqual(row["epithet"], row["name_normalized"])
+                self.assertFalse(row["needs_review"])
+
     def test_dead_tree_has_no_species_and_needs_no_review(self):
         for row in (self.stems["3"], self.updated["4"], self.updated["5"]):
             with self.subTest(row=row[config.SOURCE_ROW_COL]):

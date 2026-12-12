@@ -11,6 +11,9 @@
 --   SELECT final: árvore morta fica sem família e sem nada que o parser tirou do nome
 --               (gênero, epíteto, infraespecífico, autor, qualificador e nome normalizado: o
 --               marcador não é nome; name_raw guarda o Gênero + Epíteto que o parser recebeu);
+--               morfo-espécie usa o nome normalizado como epíteto, como em Citações e
+--               Espécimes (o parser não tira gênero nem epíteto dela, e sem os dois a carga
+--               não criaria espécie);
 --               needs_review para status de nome fora da lista aceita ou medida que não virou número. Status NULL fica
 --               fora da lista aceita (coalesce com TRUE): nenhuma flag sai NULL.
 --
@@ -83,7 +86,11 @@ SELECT
     number,
     CASE WHEN is_dead_tree THEN NULL ELSE family_input END AS family,
     CASE WHEN is_dead_tree THEN NULL ELSE name.genus END AS genus,
-    CASE WHEN is_dead_tree THEN NULL ELSE name.epithet END AS epithet,
+    CASE
+        WHEN is_dead_tree THEN NULL
+        WHEN parse_status = {status_morphospecies} THEN name.name_normalized
+        ELSE name.epithet
+    END AS epithet,
     CASE WHEN is_dead_tree THEN NULL ELSE name.infraspecific END AS infraspecific,
     CASE WHEN is_dead_tree THEN NULL ELSE name.author END AS author,
     CASE WHEN is_dead_tree THEN NULL ELSE name.identification_qualifier END AS identification_qualifier,

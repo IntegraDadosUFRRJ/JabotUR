@@ -133,6 +133,7 @@ def _full_query(sheet: InventorySheet) -> str:
         status_total_row=sql_support.sql_literal(config.PARSE_STATUS_TOTAL_ROW),
         status_dead_tree=sql_support.sql_literal(config.PARSE_STATUS_DEAD_TREE),
         status_extra_stem=sql_support.sql_literal(config.PARSE_STATUS_EXTRA_STEM),
+        status_morphospecies=sql_support.sql_literal(config.PARSE_STATUS_MORPHOSPECIES),
         status_measurement_ok=sql_support.sql_literal(config.MEASUREMENT_STATUS_OK),
         accepted_statuses=", ".join(sql_support.sql_literal(s) for s in ACCEPTED_PARSE_STATUSES),
     )

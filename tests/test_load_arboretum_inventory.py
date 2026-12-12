@@ -117,6 +117,14 @@ class BuildOccurrenceInventoryTest(unittest.TestCase):
         self.assertNotIn("needs_review", satellite[0])
         self.assertNotIn("review_reason", satellite[0])
 
+    def test_morphospecies_without_genus_gets_species_with_suffix(self):
+        # Como o clean deixa a morfo-espécie: sem gênero, com o nome no epíteto
+        tree = _tree(FIELD, 4, genus=None, epithet="Morfo-Espécie 1",
+                     parse_status=config.PARSE_STATUS_MORPHOSPECIES)
+        suffixed = "Morfo-Espécie 1" + lineage.origin_suffix(FIELD, 4)
+        occurrence, _, _, _, _ = self._build([tree], species_ids={(None, suffixed, None, None): 8})
+        self.assertEqual(8, occurrence[0]["id_species"])
+
 
 SEAL = config.ARBORETUM_INVENTORY_REVIEW_REPEATED_SEAL
 PAIR = config.ARBORETUM_INVENTORY_REVIEW_AMBIGUOUS_PAIR
