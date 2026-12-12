@@ -156,6 +156,10 @@ CREATE TABLE IF NOT EXISTS occurrence_inventory (
     fruit boolean,
     bole_height_m double precision,
     total_height_m double precision,
+    -- Provisório: a revisão da carga mora aqui até decidir onde ela fica; review_reason
+    -- junta os motivos da consolidação
+    needs_review boolean NOT NULL DEFAULT false,
+    review_reason text,
     FOREIGN KEY (id) REFERENCES occurrence (id)
 );
 
