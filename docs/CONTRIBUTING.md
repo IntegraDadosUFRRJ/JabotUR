@@ -22,6 +22,7 @@ pip install -e .
 # Instala as extensões do DuckDB
 python -c "import duckdb; duckdb.sql('INSTALL excel; INSTALL postgres')"
 
+# O banco também pode subir em contêiner Docker com PostgreSQL e PostGIS: ver o passo 3 do README.md
 # Variáveis de ambiente (ou usar os defaults locais em scripts/config.py)
 export POSTGRES_HOST=localhost
 export POSTGRES_PORT=5432
