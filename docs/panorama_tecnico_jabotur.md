@@ -52,13 +52,12 @@ base PostgreSQL normalizada e única. Requisitos centrais:
 ### Em desenvolvimento / especificado
 
 - **Arboreto — Canteiro C**: pipeline já mapeado estruturalmente no DER e ADRs (`species_status`, `conservation_status` com regra "na" -> código IUCN `NA` via ADR-0005, `phytogeographic_domain`). Os scripts `stage_arboreto_canteiro_c.py` e `clean_arboreto_canteiro_c.py` já existem no repositório (vieram da `main`), faltando o load e a migração para o padrão sem DataFrame.
+- **Inventário do JB (Gabriel)**: staging e clean das três abas (`CAP_Coluna`, `tabela_campo_coordenadas` e `Atualizada`) prontos em DuckDB (`stage_arboretum_inventory.py` e `clean_arboretum_inventory.py`), faltando o load.
 
 ### Recebido, integração não iniciada
 
 - Arboreto — Lista Completa Sps (distribuição geográfica: país/estado/
   texto livre)
-- Inventário do JB (Gabriel) — normalização já feita, análise de
-  integração em andamento
 - Percepção sobre polinizadores
 - Mapas táteis do DEGEO (**shapefile** — primeira fonte fora do padrão
   planilha)
@@ -133,7 +132,7 @@ Os débitos técnicos ativos do projeto estão mapeados no painel de Issues do r
 
 1. Implementar pipeline de Canteiro C (conforme especificação no DER e dicionário; checklist da seção 5 + validação contra Postgres real).
 2. Lista Completa Sps.
-3. Inventário do JB (Gabriel), percepção sobre polinizadores, mapas
+3. Load do Inventário do JB (Gabriel), percepção sobre polinizadores, mapas
    táteis do DEGEO.
 4. API de consulta.
 5. Fundação pro aplicativo mobile colaborativo (fase futura).

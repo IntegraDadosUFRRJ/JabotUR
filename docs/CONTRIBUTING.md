@@ -55,13 +55,17 @@ POSTGRES_DB=jabotur_test python -m unittest discover -s tests
 - **Colunas de metadado de linhagem usam prefixo `_`** (`_source_file`,
   `_source_sheet`, `_source_row`, `_loaded_at`) e **toda leitura do Postgres
   precisa de `ORDER BY` explícito** (`ARBORETUM_CITATIONS_SOURCE_ORDER`,
-  `ARBORETUM_SPECIMENS_SOURCE_ORDER`, `SPP_SOURCE_ORDER` em `scripts/config.py`,
+  `ARBORETUM_SPECIMENS_SOURCE_ORDER`, `ARBORETUM_INVENTORY_SOURCE_ORDER`,
+  `SPP_SOURCE_ORDER` em `scripts/config.py`,
   ou `id` nas tabelas finais, aplicado por padrão em `db_utils.read_table` e
   `db_utils.read_rows` quando a tabela tem `id`), porque o Postgres devolve
   linhas na ordem física, que muda a cada upsert.
 - **Clean nunca descarta linha.** Problema de qualidade vira coluna
-  (nas fontes do arboreto, `parse_status`, `needs_review` e `reconcile_across_sources`; o clean do
-  SPP ainda não tem essas colunas), nunca uma linha removida ou um dataframe separado.
+  (em Citações e Espécimes do arboreto, `parse_status`, `needs_review` e
+  `reconcile_across_sources`; no Inventário do arboreto, `parse_status`,
+  `measurement_status` e `needs_review`, sem `reconcile_across_sources`; o clean
+  do SPP ainda não tem essas colunas), nunca uma linha removida ou um dataframe
+  separado.
 - **Qualquer lookup de chave natural passa por
   `taxonomy._none_if_nan()` antes de virar chave de dict/tupla.**
   `db_utils.read_rows` já devolve `None` para colunas `NULL`, mas
@@ -83,7 +87,10 @@ POSTGRES_DB=jabotur_test python -m unittest discover -s tests
   descritivo (ex.: `populate_normalized_tables()`), pra dar pra saber pelo
   traceback qual etapa falhou.
 - **SQL dos cleans em arquivo `.sql` ao lado do script**
-  (`scripts/clean/clean_<fonte>.sql`), com cabeçalho de comentário descrevendo
+  (`scripts/clean/clean_<fonte>.sql`; numa fonte com abas de colunas diferentes,
+  um `.sql` por aba, `clean_<fonte>_<aba>.sql`, mais um `.sql` de macros comuns,
+  como no Inventário: `clean_arboretum_inventory_{stems,field,updated}.sql` e
+  `clean_arboretum_inventory_measures.sql`), com cabeçalho de comentário descrevendo
   as CTEs e os placeholders preenchidos por `str.format` a partir de
   `config.py`. Os arquivos `.sql` (`scripts/db/schema.sql` e
   `scripts/clean/*.sql`) ficam declarados em `[tool.setuptools.package-data]`

@@ -1,7 +1,11 @@
 """Executa o pipeline ETL completo"""
 
-from scripts.clean import clean_spp_bryophytes, clean_arboretum_citations, clean_arboretum_specimens
-from scripts.staging import stage_spp_bryophytes, stage_arboretum_citations, stage_arboretum_specimens
+from scripts.clean import (
+    clean_spp_bryophytes, clean_arboretum_citations, clean_arboretum_specimens, clean_arboretum_inventory,
+)
+from scripts.staging import (
+    stage_spp_bryophytes, stage_arboretum_citations, stage_arboretum_specimens, stage_arboretum_inventory,
+)
 from scripts.load import load_spp_bryophytes, load_arboretum_citations, load_arboretum_specimens
 from scripts.db import db_utils
 from scripts.db.init_postgres import init_postgres
@@ -38,6 +42,12 @@ def main() -> None:
 
         print("\n== LOAD (arboreto - espécimes) ==")
         load_arboretum_specimens.populate_normalized_tables()
+
+        print("\n== STAGING (arboreto - inventário) ==")
+        stage_arboretum_inventory.stage_inventory()
+
+        print("\n== CLEAN (arboreto - inventário) ==")
+        clean_arboretum_inventory.clean_inventory()
     finally:
         # Os engines ficam em cache em db_utils; o pipeline fecha as conexões ao terminar
         db_utils.dispose_connections()
