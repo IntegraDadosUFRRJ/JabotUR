@@ -49,7 +49,8 @@ def _update_statement(points: list[tuple[int, float, float]]) -> str:
     )
     return (
         f"UPDATE {table} AS o "
-        "SET coordinates = ST_SetSRID(ST_MakePoint(v.lon, v.lat), 4326)::geography "
+        f"SET {db_utils._quote_identifier(config.OCCURRENCE_COORDINATES_COL)} = "
+        f"ST_SetSRID(ST_MakePoint(v.lon, v.lat), {config.COORDINATES_SRID})::geography "
         f"FROM (VALUES {values}) AS v(id, lon, lat) "
         "WHERE o.id = v.id"
     )

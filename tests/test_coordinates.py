@@ -99,7 +99,8 @@ class TestStatement(unittest.TestCase):
         self.assertEqual(
             statement,
             'UPDATE "public"."occurrence" AS o '
-            "SET coordinates = ST_SetSRID(ST_MakePoint(v.lon, v.lat), 4326)::geography "
+            f'SET "{config.OCCURRENCE_COORDINATES_COL}" = '
+            f"ST_SetSRID(ST_MakePoint(v.lon, v.lat), {config.COORDINATES_SRID})::geography "
             "FROM (VALUES (7, -43.68, -22.76), (8, -43.5, -22.5)) AS v(id, lon, lat) "
             "WHERE o.id = v.id",
         )
@@ -145,7 +146,8 @@ class TestCoordinatesInPostgres(unittest.TestCase):
         ids = ", ".join(str(i) for i in TEST_IDS)
         with self.engine.connect() as conn:
             rows = conn.execute(text(
-                "SELECT id, ST_X(coordinates::geometry), ST_Y(coordinates::geometry) "
+                f'SELECT id, ST_X("{config.OCCURRENCE_COORDINATES_COL}"::geometry), '
+                f'ST_Y("{config.OCCURRENCE_COORDINATES_COL}"::geometry) '
                 f'FROM "{config.TB_OCCURRENCE}" WHERE id IN ({ids}) ORDER BY id'
             ))
             return {row[0]: (row[1], row[2]) for row in rows}

@@ -231,7 +231,7 @@ def populate_normalized_tables() -> None:
             written.append((table_name, len(table_rows)))
 
         coordinates.set_point_coordinates(con, points)
-        written.append((f"{config.TB_OCCURRENCE}.coordinates", len(points)))
+        written.append((f"{config.TB_OCCURRENCE}.{config.OCCURRENCE_COORDINATES_COL}", len(points)))
 
     for table_name, total in written:
         print(f"[load_arboretum_inventory] {table_name}: {total} linhas gravadas.")
