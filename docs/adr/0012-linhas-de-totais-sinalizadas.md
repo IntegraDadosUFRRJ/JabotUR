@@ -33,7 +33,7 @@ Planilhas legadas de Excel frequentemente contêm linhas que não representam es
    - **Linhas Ocultas de Espécimes:** Preservadas em `cln_arboretum_specimens` com todas as suas colunas (incluindo `sector = NULL` quando ausente). Registros com nomes populares ou placeholders recebem `needs_review = True` e `parse_status` correspondente.
 
 3. **A camada Load decide a inserção nos fatos com log explícito:**
-   - Linhas com `parse_status = "total_row"` são ignoradas pelo loader de Citações, sem gerar registros em `bibliographic_citation`. *(Nota de revisão, 02/12/2026)* Por enquanto, só o loader de Citações ignora `total_row` (o Inventário do arboreto ainda não tem load).
+   - Linhas com `parse_status = "total_row"` são ignoradas pelo loader de Citações, sem gerar registros em `bibliographic_citation`. *(Nota de revisão, 02/12/2026)* Por enquanto, só o loader de Citações ignora `total_row` (o Inventário do arboreto ainda não tem load). *(Nota de revisão, 12/12/2026)* O load do Inventário (`scripts/load/load_arboretum_inventory.py`, via `scripts/load/inventory_trees.py`) já está implementado e também ignora `total_row` com log na saída da carga.
    - *(Nota de revisão)* Linhas de Espécimes com pendência de identificação (sem gênero e sem epíteto, marcadas com `needs_review = True` no clean, como "sem identificação" e nomes populares que caem em `unparseable`) **não são puladas**: elas entram em `occurrence` com `id_species = NULL` (`scripts/load/load_arboretum_specimens.py`). As demais linhas com `needs_review = True` (que têm gênero ou epíteto) também são carregadas normalmente e permanecem sinalizadas em `cln_arboretum_specimens`.
 
 ## Alternativas consideradas

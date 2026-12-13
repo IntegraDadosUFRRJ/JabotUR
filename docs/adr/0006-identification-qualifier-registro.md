@@ -43,6 +43,7 @@ espécie) ou em cada registro individual que cita/observa a espécie.
   paralelo, é uma coluna própria dessa tabela, não uma FK pra
   `occurrence`, porque `bibliographic_citation` não é sub-tipo de
   `occurrence` (não representa espécime físico).
+- *(Nota de revisão, 12/12/2026)* O Inventário do arboreto (`clean_arboretum_inventory.py` e `load_arboretum_inventory.py`) também grava `occurrence.identification_qualifier` pelo mesmo parser.
 
 ## Referências
 
