@@ -207,6 +207,8 @@ O inventário (`data/arboretum_inventory.xlsx`) entra por três abas independent
 - Colunas fora das tabelas finais: `Observação` da `Atualizada` (contador usado só na soma de controle da `total_row`), `DAP (cm)` (calculável do CAP, fica só no clean) e `Popular` (fica para o PR de atributos da espécie).
 - Abas fora do pipeline: `coordenadas_geográficas` (waypoints não casam com as árvores, polígono não é limite confirmado do JB e datas aguardam confirmação, ADR-0016), resumos, cópias e abas de atributos da espécie.
 
+A carga supõe o banco recriado a partir do `schema.sql`; com a planilha alterada num banco já carregado, CAP e coordenadas não são regravados e uma mudança de pareamento faz a carga parar com erro. Isso se resolve com as migrations, depois do Inventário.
+
 
 ---
 
