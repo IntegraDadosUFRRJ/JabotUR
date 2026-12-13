@@ -1,10 +1,10 @@
 """Lê a tabela de staging no PostgreSQL e grava a tabela limpa no PostgreSQL.
 
 A transformação é executada principalmente com DuckDB, aplicando:
-  - preenchimento de campos como parcela, amostra e substrato;
-  - limpeza e normalização textual em observações;
-  - conversão de status de identificação para inteiro;
-  - trimming em campos textuais de metadados taxonômicos.
+- preenchimento de campos como parcela, amostra e substrato;
+- limpeza e normalização textual em observações;
+- conversão de status de identificação para inteiro;
+- trimming em campos textuais de metadados taxonômicos.
 """
 
 import pandas as pd
@@ -12,7 +12,6 @@ import duckdb
 
 from scripts.db.db_utils import read_dataframe_from_postgres, write_dataframe_to_postgres
 import scripts.config as config
-
 
 
 def load_staging_df() -> pd.DataFrame:
@@ -25,6 +24,13 @@ def _to_duckdb_table(df: pd.DataFrame) -> duckdb.DuckDBPyConnection:
         working = working.rename(columns={config.COL_OBSERVACOES: config.COL_OBSERVACAO})
     if config.COL_IDENTIFICACAO not in working.columns and config.COL_STATUS_IDENTIFICACAO in working.columns:
         working = working.rename(columns={config.COL_STATUS_IDENTIFICACAO: config.COL_IDENTIFICACAO})
+
+    # Garante colunas de rastreabilidade quando o DataFrame de entrada não as contém
+    if "_source_file" not in working.columns:
+        working["_source_file"] = pd.NA
+    if "_source_row" not in working.columns:
+        working["_source_row"] = list(range(1, len(working) + 1))
+
     con = duckdb.connect()
     con.register(config.DUCKDB_STAGING_ALIAS, working)
     return con
@@ -52,10 +58,10 @@ def transform(df: pd.DataFrame) -> pd.DataFrame:
     observation_expr = _build_observation_expression()
 
     # Numera as linhas de staging e aplica fill-down com
-    # last_value() IGNORE NULLS em parcela/amostra/substrato/forma_vida 
+    # last_value() IGNORE NULLS em parcela/amostra/substrato/forma_vida
     # (linhas em branco recebem o último valor, não-nulo, anterior)
     # Normaliza (trim + regex) os campos taxonômicos/metadados, converte
-    # status_identificacao pra INT e monta a coluna de observações 
+    # status_identificacao pra INT e monta a coluna de observações
     sql = f"""
     CREATE OR REPLACE TEMP TABLE cleaned AS
     WITH numbered AS (
