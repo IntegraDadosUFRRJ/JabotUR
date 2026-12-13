@@ -24,9 +24,9 @@
 // `phylum`, `family`, `genus`, `species`, `author`, `identification_status`, `life_form`,
 // `plot`, `remark`, `substrate`, `occurrence_remark`, `occurrence_substrate`, `occurrence`,
 // `occurrence_bryophyte`, `occurrence_arboretum`, `occurrence_inventory`, `stem_measurement`,
-// `reproductive_status`, `sector`, `bibliographic_citation`, `lineage`, `occurrence_lineage` e
-// `bibliographic_citation_lineage` (cobrindo SPP, Arboreto — Citações, Arboreto — Espécimes e
-// o esquema do Inventário).
+// `reproductive_status`, `sector`, `bibliographic_citation`, `review_item`, `lineage`,
+// `occurrence_lineage` e `bibliographic_citation_lineage` (cobrindo SPP, Arboreto — Citações,
+// Arboreto — Espécimes e Inventário do JB (Gabriel)).
 // As demais tabelas constam neste DER como especificação alvo:
 //   - Arboreto — Canteiro C (staging/clean já no repositório; falta o load): `species_status`, `conservation_status`, `phytogeographic_domain`, `species_domain`;
 //   - Arboreto — Lista Completa Sps (recebido, integração não iniciada): `country`, `state`, `species_country`, `species_state`, `species_geographic_area`.
@@ -121,7 +121,7 @@ Table occurrence_substrate {
 
 Table occurrence {
   id bigint [pk]
-  id_species bigint [ref: >? species.id]  // nullable para ocorrências de Espécimes sem identificação (load_arboretum_specimens.py) e árvores mortas do Inventário
+  id_species bigint [ref: >? species.id]  // nullable para ocorrências sem gênero e sem epíteto (Espécimes e Inventário) e árvores mortas do Inventário
   basis_of_record text  // 'PreservedSpecimen' (SPP), 'LivingSpecimen' (arboreto/inventário), 'HumanObservation' (árvore morta)
   identification_qualifier text  // "cf."/"aff." (ver ADR-0006)
   coordinates "geography(Point, 4326)"  // PostGIS WGS84; aceita NULL para fontes/registros sem ponto (SPP, Espécimes, árvore morta; ADR-0016)
@@ -130,7 +130,7 @@ Table occurrence {
     coordinates [name: 'occurrence_coordinates_gist', note: 'índice GiST']
   }
 
-  note: 'Auditoria de implementação vs DER: `load_spp_bryophytes.py` e `load_arboretum_specimens.py` populam `occurrence` e registram a origem via `lineage` + `occurrence_lineage` (ADR-0011 / ADR-0016). Em Espécimes, ocorrências sem gênero e sem epíteto entram com `id_species = NULL`.'
+  note: 'Auditoria de implementação vs DER: `load_spp_bryophytes.py`, `load_arboretum_specimens.py` e `load_arboretum_inventory.py` populam `occurrence` e registram a origem via `lineage` + `occurrence_lineage` (ADR-0011 / ADR-0016). Em Espécimes e no Inventário, ocorrências sem gênero e sem epíteto (e árvores mortas do Inventário) entram com `id_species = NULL`.'
 }
 
 Table occurrence_bryophyte {
@@ -260,6 +260,27 @@ Table bibliographic_citation {
   quantity bigint
   identification_qualifier text  // ver ADR-0006
   // Rastreabilidade e idempotência via `lineage` + `bibliographic_citation_lineage` (ADR-0007 / ADR-0016)
+}
+
+// Pendências de revisão de um registro: do ETL (abertas, reabertas e resolvidas pela carga)
+// ou manuais (cadastradas por uma pessoa, intocadas pela carga). Nada é apagado.
+// Regras de consistência em scripts/db/schema.sql:
+//   - CHECK (num_nonnulls(id_occurrence, id_bibliographic_citation) = 1)
+//   - CHECK (source IN ('etl', 'manual'))
+//   - CHECK (status IN ('open', 'resolved'))
+Table review_item {
+  id bigint [pk]
+  id_occurrence bigint [ref: >? occurrence.id]
+  id_bibliographic_citation bigint [ref: >? bibliographic_citation.id]
+  reason text [not null]  // código do motivo na pendência do ETL; texto livre na manual
+  note text
+  source text [not null]  // 'etl' ou 'manual'
+  status text [not null]  // 'open' ou 'resolved'
+
+  indexes {
+    (id_occurrence, reason) [name: 'review_item_uniq_etl_occurrence', note: "UNIQUE parcial WHERE source = 'etl'"]
+    (id_bibliographic_citation, reason) [name: 'review_item_uniq_etl_citation', note: "UNIQUE parcial WHERE source = 'etl'"]
+  }
 }
 
 // Linhagem: linha da planilha que originou cada fato, ligada pelas pontes *_lineage (ADR-0011 / ADR-0016).
@@ -397,6 +418,111 @@ Table cln_canteiro_c {
 
 }
 
+Table stg_arboretum_inventory_field {
+  number varchar
+  family varchar
+  genus varchar
+  epithet varchar
+  vernacular_name varchar
+  gps_point varchar
+  latitude varchar
+  longitude varchar
+  flower varchar
+  fruit varchar
+  gbh_cm varchar
+  dbh_cm varchar
+  bole_height_m varchar
+  total_height_m varchar
+  registration_number varchar
+}
+
+Table cln_arboretum_inventory_field {
+  number varchar
+  family varchar
+  genus varchar
+  epithet varchar
+  infraspecific varchar
+  author varchar
+  identification_qualifier varchar
+  gps_point varchar
+  latitude "double precision"
+  longitude "double precision"
+  flower varchar
+  fruit varchar
+  gbh_cm "double precision"
+  bole_height_m "double precision"
+  total_height_m "double precision"
+  registration_number varchar
+  needs_review boolean
+}
+
+Table stg_arboretum_inventory_updated {
+  number varchar
+  family varchar
+  genus varchar
+  epithet varchar
+  vernacular_name varchar
+  gps_point varchar
+  flower varchar
+  fruit varchar
+  gbh varchar
+  bole_height varchar
+  total_height varchar
+  remark varchar
+}
+
+Table cln_arboretum_inventory_updated {
+  number varchar
+  family varchar
+  genus varchar
+  epithet varchar
+  infraspecific varchar
+  author varchar
+  identification_qualifier varchar
+  gps_point varchar
+  flower varchar
+  fruit varchar
+  gbh "double precision"
+  bole_height "double precision"
+  total_height "double precision"
+  needs_review boolean
+}
+
+Table stg_arboretum_inventory_stems {
+  number varchar
+  family varchar
+  genus varchar
+  epithet varchar
+  vernacular_name varchar
+  gps_point varchar
+  flower varchar
+  fruit varchar
+  gbh varchar
+  gbh_1 varchar
+  gbh_2 varchar
+  gbh_3 varchar
+  gbh_4 varchar
+  gbh_5 varchar
+  gbh_6 varchar
+  gbh_7 varchar
+  bole_height varchar
+  total_height varchar
+  remark varchar
+}
+
+Table cln_arboretum_inventory_stems {
+  number varchar
+  family varchar
+  genus varchar
+  epithet varchar
+  infraspecific varchar
+  author varchar
+  identification_qualifier varchar
+  gps_point varchar
+  gbh "double precision"
+  needs_review boolean
+}
+
 
 // =========================================================================
 // LINEAGE (Dep): como o dado flui de staging até as tabelas normalizadas.
@@ -412,8 +538,8 @@ Table cln_canteiro_c {
 //     de coluna (A.col -> B.col), por isso os vínculos de tabela inteira
 //     usam a forma solta `Dep: A -> B [note: '...']`, fora de blocos.
 //
-// SPP, arboreto-citações e Espécimes: refletem o pipeline como está em produção/
-// validado. Canteiro C: pipeline já mapeado estruturalmente,
+// SPP, arboreto-citações, Espécimes e Inventário do JB (Gabriel): refletem o pipeline
+// como está em produção/validado. Canteiro C: pipeline já mapeado estruturalmente,
 // nomes de tabela/coluna de staging/clean fixados de acordo com o dicionário de dados.
 // =========================================================================
 
@@ -423,6 +549,9 @@ Dep: stg_spp_bryophytes -> cln_spp_bryophytes [note: 'DuckDB: fill-down de plot/
 Dep: stg_arboretum_citations -> cln_arboretum_citations [note: 'DuckDB: fill-down de family via last_value() IGNORE NULLS; parsing de scientific_name.py em Python registrado no DuckDB; cast de quantity; marca parse_status = total_row (família original em family_raw, soma acumulada por aba com ORDER BY explícito; ADR-0012)']
 Dep: stg_arboretum_specimens -> cln_arboretum_specimens [note: 'resolve N° de Registro preferindo lacre azul quando lacre amarelo e azul coexistem (ver ADR-0009)']
 Dep: stg_canteiro_c -> cln_canteiro_c [note: 'normaliza Origem; multivalora Domínio fitogeográfico por vírgula; Grau de Ameaça uppercase e "na" -> código IUCN NA (ADR-0005); resolve lacre azul sobre amarelo (ADR-0009); mapeia setor S2C2/S2C4 para sector; NULL nas linhas de altura com erro (183, 184, 185)']
+Dep: stg_arboretum_inventory_field -> cln_arboretum_inventory_field [note: 'DuckDB: parsing de Gênero + Epíteto via scientific_name.py; marca dead_tree; converte medidas e coordenadas (measurement_status); lacre só passa por trim']
+Dep: stg_arboretum_inventory_updated -> cln_arboretum_inventory_updated [note: 'DuckDB: parsing de Gênero + Epíteto; marca total_row pela soma de controle em Observação (ADR-0012), dead_tree e extra_stem; converte medidas (measurement_status)']
+Dep: stg_arboretum_inventory_stems -> cln_arboretum_inventory_stems [note: 'DuckDB: parsing de Gênero + Epíteto; marca dead_tree; converte gbh..gbh_7 e alturas no lugar (measurement_status)']
 
 // --- clean -> dimensões de taxonomia (agrupado por destino, mostra reconciliação entre fontes) ---
 
@@ -437,6 +566,9 @@ Dep family_lineage {
   cln_arboretum_citations.family -> family.name
   cln_arboretum_specimens.family -> family.name
   cln_canteiro_c.familia -> family.name
+  cln_arboretum_inventory_field.family -> family.name
+  cln_arboretum_inventory_updated.family -> family.name
+  cln_arboretum_inventory_stems.family -> family.name
 
   note: 'get-or-create por nome; id_phylum fica NULL para toda linha de origem arboreto (ADR-0004)'
 }
@@ -446,6 +578,9 @@ Dep genus_lineage {
   cln_arboretum_citations.genus -> genus.name
   cln_arboretum_specimens.genus -> genus.name
   cln_canteiro_c.genero -> genus.name
+  cln_arboretum_inventory_field.genus -> genus.name
+  cln_arboretum_inventory_updated.genus -> genus.name
+  cln_arboretum_inventory_stems.genus -> genus.name
 
   note: 'arboreto extrai genus via parsing de scientific_name.py; NULL para morfo-espécie (ADR-0003)'
 }
@@ -455,6 +590,9 @@ Dep species_lineage {
   cln_arboretum_citations.epithet -> species.epithet
   cln_arboretum_specimens.epithet -> species.epithet
   cln_canteiro_c.epiteto_especifico -> species.epithet
+  cln_arboretum_inventory_field.epithet -> species.epithet
+  cln_arboretum_inventory_updated.epithet -> species.epithet
+  cln_arboretum_inventory_stems.epithet -> species.epithet
 
   note: 'get-or-create por (id_genus, epithet, infraspecific, id_author); SPP nunca tem infraspecific; morfo-espécie/gênero-só não seguem o binomial completo (ADR-0003)'
 }
@@ -464,6 +602,9 @@ Dep author_lineage {
   cln_arboretum_citations.author -> author.name
   cln_arboretum_specimens.author -> author.name
   cln_canteiro_c.autor -> author.name
+  cln_arboretum_inventory_field.author -> author.name
+  cln_arboretum_inventory_updated.author -> author.name
+  cln_arboretum_inventory_stems.author -> author.name
 }
 
 // --- clean -> dimensões exclusivas de uma única fonte ---
@@ -526,8 +667,41 @@ Dep species_domain_lineage {
 Dep occurrence_identification_qualifier_lineage {
   cln_arboretum_specimens.identification_qualifier -> occurrence.identification_qualifier
   cln_spp_bryophytes.epithet -> occurrence.identification_qualifier
+  cln_arboretum_inventory_field.identification_qualifier -> occurrence.identification_qualifier
+  cln_arboretum_inventory_updated.identification_qualifier -> occurrence.identification_qualifier
+  cln_arboretum_inventory_stems.identification_qualifier -> occurrence.identification_qualifier
 
-  note: 'ADR-0006: Espécimes e SPP (via transforms/epithet.py) preenchem occurrence.identification_qualifier'
+  note: 'ADR-0006: Espécimes, SPP (via transforms/epithet.py) e Inventário preenchem occurrence.identification_qualifier'
+}
+
+Dep occurrence_coordinates_lineage {
+  cln_arboretum_inventory_field.latitude -> occurrence.coordinates
+  cln_arboretum_inventory_field.longitude -> occurrence.coordinates
+
+  note: 'PostGIS WGS84 gravado por scripts/load/coordinates.py; árvore morta fica com NULL (ADR-0016)'
+}
+
+Dep occurrence_inventory_fields_lineage {
+  cln_arboretum_inventory_field.registration_number -> occurrence_inventory.registration_number
+  cln_arboretum_inventory_field.gps_point -> occurrence_inventory.gps_point
+  cln_arboretum_inventory_updated.gps_point -> occurrence_inventory.gps_point
+  cln_arboretum_inventory_field.flower -> occurrence_inventory.flower
+  cln_arboretum_inventory_updated.flower -> occurrence_inventory.flower
+  cln_arboretum_inventory_field.fruit -> occurrence_inventory.fruit
+  cln_arboretum_inventory_updated.fruit -> occurrence_inventory.fruit
+  cln_arboretum_inventory_updated.bole_height -> occurrence_inventory.bole_height_m
+  cln_arboretum_inventory_field.bole_height_m -> occurrence_inventory.bole_height_m
+  cln_arboretum_inventory_updated.total_height -> occurrence_inventory.total_height_m
+  cln_arboretum_inventory_field.total_height_m -> occurrence_inventory.total_height_m
+
+  note: 'consolidação em scripts/load/inventory_trees.py: alturas preferem Atualizada; flor/fruto preferem tabela_campo; lacre vem de tabela_campo; gps_point vem de tabela_campo ou de Atualizada nas árvores só de Atualizada'
+}
+
+Dep stem_measurement_gbh_lineage {
+  cln_arboretum_inventory_updated.gbh -> stem_measurement.gbh_cm
+  cln_arboretum_inventory_field.gbh_cm -> stem_measurement.gbh_cm
+
+  note: 'fustes vêm de Atualizada (principal + extra_stem) quando há par, senão o fuste 1 de tabela_campo'
 }
 
 Dep occurrence_arboretum_registration_lineage {
@@ -561,6 +735,9 @@ Dep bibliographic_citation_fields_lineage {
 Dep: cln_spp_bryophytes -> occurrence [note: 'idempotência via lineage + occurrence_lineage (sem aba no SPP); basis_of_record fixo = PreservedSpecimen']
 Dep: cln_arboretum_specimens -> occurrence [note: 'idempotência via lineage + occurrence_lineage; basis_of_record fixo = LivingSpecimen']
 Dep: cln_canteiro_c -> occurrence [note: 'basis_of_record fixo = LivingSpecimen']
+Dep: cln_arboretum_inventory_field -> occurrence [note: 'consolidação N:1 em inventory_trees.py; idempotência via lineage + occurrence_lineage; LivingSpecimen (viva) ou HumanObservation (morta)']
+Dep: cln_arboretum_inventory_updated -> occurrence [note: 'casa com tabela_campo por (number, gps_point) confirmado pelo CAP, ou cria árvore só de Atualizada; total_row sai no log']
+Dep: cln_arboretum_inventory_stems -> occurrence [note: 'só confere nome e entra na linhagem da árvore casada; nunca cria árvore (sem par sai no log)']
 
 Dep: occurrence -> occurrence_bryophyte [note: '1:1, colunas exclusivas de briófita']
 Dep: occurrence -> occurrence_arboretum [note: '1:1, populado por Espécimes e Canteiro C']
@@ -568,3 +745,5 @@ Dep: occurrence -> occurrence_inventory [note: '1:1, colunas exclusivas do Inven
 Dep: occurrence_inventory -> stem_measurement [note: '1:N, medidas por fuste do Inventário']
 Dep: occurrence -> occurrence_substrate
 Dep: occurrence -> occurrence_remark
+Dep: occurrence -> review_item [note: 'pendências do ETL abertas, reabertas e resolvidas pelo load do Inventário (ou cadastradas manualmente)']
+Dep: bibliographic_citation -> review_item [note: 'pendências ligadas a citações bibliográficas']
