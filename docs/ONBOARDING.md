@@ -65,7 +65,7 @@ mapeadas (`WHERE coalesce(...) IS NOT NULL`).
   em Citações (`load_arboretum_citations.py`) e no SPP
   (`load_spp_bryophytes.py`), onde a linha sem espécie é
   pulada com log. Já em Espécimes (`load_arboretum_specimens.py`), uma ocorrência sem gênero e sem epíteto (`unidentified`) **entra**
-  em `occurrence` com `id_species = NULL`.
+  em `occurrence` com `id_species = NULL`. No Inventário (`load_arboretum_inventory.py`), árvore morta (`is_dead`) ou sem gênero e sem epíteto (`unidentified`) entra com `id_species = NULL`, mas árvore com nome que não encontra espécie em `species_ids` levanta `ValueError` em vez de pular a linha (pular deixaria os vínculos de lineage sem fato).
 - **Não crie uma linha "N/A"/"na" numa dimensão via get-or-create**
   (ex.: `reproductive_status`, `phytogeographic_domain`) pra representar
   dado ausente. Dado ausente = NULL na FK / nenhuma linha na bridge

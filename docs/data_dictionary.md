@@ -26,10 +26,11 @@ em todas, indica "derivação" de outro táxon.
 
 - **Fatos e linhagem (`ADR-0011` / `ADR-0016`):** `occurrence` e `bibliographic_citation` não guardam mais `origin_file`, `origin_sheet` nem `origin_row`. A origem fica na tabela `lineage` (`id`, `origin_file NOT NULL`, `origin_sheet` aceitando `NULL`, `origin_row NOT NULL`, com índices únicos parciais `lineage_uniq_with_sheet` e `lineage_uniq_without_sheet`), ligada aos fatos pelas pontes `occurrence_lineage` e `bibliographic_citation_lineage` (PK composta e `UNIQUE (id_lineage)`).
 - **`occurrence_remark` vs `occurrence_substrate`:** `occurrence_remark.id_occurrence` agora aponta para `occurrence (id)`, permitindo observações em qualquer fonte; `occurrence_substrate.id_occurrence` continua apontando para `occurrence_bryophyte (id)`.
-- **Tabelas do Inventário (já no `schema.sql`, preenchidas na carga do Inventário):**
+- **Tabelas do Inventário (`scripts/db/schema.sql`, preenchidas por `scripts/load/load_arboretum_inventory.py`):**
   - `occurrence_inventory` (1:1 com `occurrence`): `id` (PK/FK -> `occurrence`), `registration_number`, `gps_point`, `flower`, `fruit`, `bole_height_m`, `total_height_m`.
   - `stem_measurement` (1:N com `occurrence_inventory`): `id_occurrence` (FK -> `occurrence_inventory`), `stem_number`, `gbh_cm`, com PK composta `(id_occurrence, stem_number)`.
-- **`id_species` nulo, `needs_review` e árvores mortas (estado atual):** hoje, `occurrence.id_species = NULL` é gravado apenas por Espécimes (`load_arboretum_specimens.py`) para ocorrências sem gênero e sem epíteto. No clean do Inventário (`clean_arboretum_inventory.py`), árvores mortas recebem `parse_status = 'dead_tree'` e linhas com problemas de nome ou medida recebem `needs_review = True`; a carga das árvores mortas e a revisão final das regras de `needs_review` entram na etapa seguinte (carga do Inventário).
+  - `review_item`: uma linha por pendência de revisão ligada exatamente a uma `occurrence` ou a uma `bibliographic_citation`, com `reason`, `note`, `source` (`'etl'` ou `'manual'`) e `status` (`'open'` ou `'resolved'`).
+- **`id_species` nulo, `needs_review` e árvores mortas:** `occurrence.id_species = NULL` é gravado por Espécimes (`load_arboretum_specimens.py`, ocorrências sem gênero e sem epíteto) e pelo Inventário (`load_arboretum_inventory.py`, árvores mortas com `basis_of_record = 'HumanObservation'` e ocorrências sem gênero e sem epíteto). No clean do Inventário (`clean_arboretum_inventory.py`), árvores mortas recebem `parse_status = 'dead_tree'` e problemas de nome ou medida ligam `needs_review = True`; na carga, cada motivo de revisão da árvore vira uma pendência em `review_item` (ver seção 2).
 
 ## 2. Colunas por fonte (nome original -> coluna normalizada)
 
@@ -87,7 +88,58 @@ Legenda: [#] atenção a nomenclatura divergente entre fontes.
 | Família / Gênero / Espécie / Autor | `familia` (`family`) / `genero` (`genus`) / `species_raw` / `author` | igual às demais fontes de Arboreto |
 | Distribuição | -> `species_country`/`species_state`/`species_geographic_area` | sem padrão fixo, mistura estado, país, continente e frases livres tipo "Kênia até Moçambique", "W. Indian Ocean", "Tropical & Subtropical Asia to Pacific"; decompor quando possível, cair em `species_geographic_area.description` (texto livre) quando não |
 | Domínios Fitogeográfico | `phytogeographic_domain` | igual Canteiro C |
-| Grau de Ameaça | `conservation_status` | igual Canteiro C | |
+| Grau de Ameaça | `conservation_status` | igual Canteiro C |
+
+### Arboreto — Inventário (Gabriel)
+
+Três abas entram no pipeline (`tabela_campo_coordenadas`, `Atualizada` e `CAP_Coluna`) a partir de `data/arboretum_inventory.xlsx`. A consolidação (`scripts/load/inventory_trees.py`) junta as abas em uma árvore por indivíduo e `scripts/load/load_arboretum_inventory.py` grava em `occurrence`, `occurrence_inventory`, `stem_measurement`, `lineage`, `occurrence_lineage` e `review_item`.
+
+| Original na Planilha | Normalizado (staging / clean) | Destino no banco | Observação |
+|---|---|---|---|
+| Número | `number` | usado no pareamento | forma a chave `(number, gps_point)` entre abas; na `Atualizada` aparece só na linha principal da árvore |
+| Família | `family` | `family.name` | NULL em árvore morta (`dead_tree`) |
+| Gênero / Epíteto | `genus`, `epithet` -> `name_raw` | `genus`, `species`, `author`, `occurrence.identification_qualifier` | juntados em `name_raw` e parseados por `transforms/scientific_name.py` (`Nome Científico` fica de fora); morfo-espécie usa `name_normalized` com sufixo `[aba#linha]` |
+| Popular | `vernacular_name` | não carregado ainda | fica para o PR de atributos da espécie; também ajuda a detectar marcador `"morta"` quando gênero e epíteto vêm vazios |
+| Ponto-GPS / Gps | `gps_point` | `occurrence_inventory.gps_point` | usado no pareamento `(number, gps_point)`; vem de `tabela_campo_coordenadas`, ou de `Atualizada` nas árvores só de `Atualizada` |
+| Latitude WGS 84 / Longitude WGS 84 | `latitude`, `longitude` | `occurrence.coordinates` | só existem em `tabela_campo_coordenadas`; gravados como `geography(Point, 4326)` via `coordinates.py`; NULL em árvore morta |
+| Flor / Fruto | `flower`, `fruit` | `occurrence_inventory.flower`, `occurrence_inventory.fruit` | `X`/`x` vira `TRUE`; vazio vira `NULL` (nunca `FALSE`); preferência `tabela_campo_coordenadas` > `Atualizada` |
+| CAP (cm) / Cap / CAP, CAP1..CAP7 | `gbh_cm` (`field`), `gbh` (`updated`), `gbh..gbh_7` (`stems`) | `stem_measurement.gbh_cm` | um fuste por linha em `stem_measurement` (`stem_number` a partir de 1); fustes vêm de `Atualizada` (principal + `extra_stem`) quando há par, senão fuste 1 de `tabela_campo_coordenadas`; `CAP_Coluna` só confere |
+| DAP (cm) | `dbh_cm` | não carregado | só em `tabela_campo_coordenadas`; fica no clean para conferência (calculável de CAP / pi) |
+| Hc (m) / Hc | `bole_height_m` (`field`), `bole_height` (`updated`, `stems`) | `occurrence_inventory.bole_height_m` | preferência: linha principal de `Atualizada` > `tabela_campo_coordenadas` > primeiro `extra_stem` com valor |
+| Ht (m) / Ht | `total_height_m` (`field`), `total_height` (`updated`, `stems`) | `occurrence_inventory.total_height_m` | mesma precedência de `bole_height_m` |
+| Lacre completo (TCC) | `registration_number` | `occurrence_inventory.registration_number` | só em `tabela_campo_coordenadas`; passa apenas por `trim` (sem regra de lacre azul) |
+| Observação | `remark` | não carregado | na `Atualizada`, contador numérico usado na soma de controle da linha de totais (`total_row`, ADR-0012) |
+
+### Pendências de revisão (`review_item`)
+
+Tabela final compartilhada (`scripts/db/schema.sql`) para registrar pendências abertas pelo ETL ou cadastradas manualmente, sem apagar histórico.
+
+| Coluna | Tipo | Regra |
+|---|---|---|
+| `id` | `bigint` (PK) | identificador sequencial gerado na carga (ou no cadastro manual) |
+| `id_occurrence` | `bigint` (FK -> `occurrence.id`) | preenchido quando a pendência é de ocorrência; `CHECK (num_nonnulls(id_occurrence, id_bibliographic_citation) = 1)` |
+| `id_bibliographic_citation` | `bigint` (FK -> `bibliographic_citation.id`) | preenchido quando a pendência é de citação bibliográfica |
+| `reason` | `text NOT NULL` | código controlado quando `source = 'etl'`; texto livre quando `source = 'manual'` |
+| `note` | `text` | detalhe livre opcional; preservado quando a carga muda o `status` de uma pendência existente |
+| `source` | `text NOT NULL` | `'etl'` (gerida pela carga) ou `'manual'` (nunca alterada pela carga) |
+| `status` | `text NOT NULL` | `'open'` ou `'resolved'` |
+
+Unicidade: `review_item_uniq_etl_occurrence (id_occurrence, reason)` e `review_item_uniq_etl_citation (id_bibliographic_citation, reason)`, ambos parciais com `WHERE source = 'etl'`.
+
+**Códigos de `reason` gravados pelo load do Inventário (`scripts/config.py`):**
+
+| Código (`reason`) | Constante em `config.py` | Quando é aberto |
+|---|---|---|
+| `ambiguous_pair` | `ARBORETUM_INVENTORY_REVIEW_AMBIGUOUS_PAIR` | par `(Número, Ponto-GPS)` repetido entre abas, desempatado pela ordem ou pelo CAP |
+| `unconfirmed_pair` | `ARBORETUM_INVENTORY_REVIEW_UNCONFIRMED_PAIR` | par repetido em que o CAP não confirmou nem a ordem nem a inversão (ou os dois lados têm quantidades diferentes), mantendo a ordem |
+| `dead_live_conflict` | `ARBORETUM_INVENTORY_REVIEW_DEAD_LIVE_CONFLICT` | uma aba marca a árvore como morta e outra, com a mesma chave, como viva |
+| `species_divergence` | `ARBORETUM_INVENTORY_REVIEW_SPECIES_DIVERGENCE` | as abas não concordam no `name_normalized` da árvore |
+| `height_divergence` | `ARBORETUM_INVENTORY_REVIEW_HEIGHT_DIVERGENCE` | `bole_height` ou `total_height` diverge entre `Atualizada` e `tabela_campo_coordenadas`, ou num fuste extra |
+| `flower_fruit_divergence` | `ARBORETUM_INVENTORY_REVIEW_FLOWER_FRUIT_DIVERGENCE` | `flower` ou `fruit` diverge entre `tabela_campo_coordenadas` e `Atualizada` |
+| `repeated_seal` | `ARBORETUM_INVENTORY_REVIEW_REPEATED_SEAL` | o `registration_number` aparece em mais de uma linha de `tabela_campo_coordenadas` |
+| `repeated_coordinates` | `ARBORETUM_INVENTORY_REVIEW_REPEATED_COORDINATES` | o par `(latitude, longitude)` aparece em mais de uma linha de `tabela_campo_coordenadas` |
+| `only_without_coordinates` | `ARBORETUM_INVENTORY_REVIEW_ONLY_WITHOUT_COORDINATES` | árvore viva presente só na `Atualizada`, sem par em `tabela_campo_coordenadas` |
+| `clean_needs_review` | `ARBORETUM_INVENTORY_REVIEW_CLEAN_NEEDS_REVIEW` | alguma linha de origem usada na árvore veio do clean com `needs_review = True` |
 
 ## 3. Legendas de código (valores controlados)
 

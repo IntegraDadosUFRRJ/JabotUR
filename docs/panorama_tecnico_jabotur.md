@@ -26,7 +26,7 @@ base PostgreSQL normalizada e única. Requisitos centrais:
 ## 2. Tech stack
 
 - **Python** (testado em 3.14.4), ambiente virtual `.venv`; **DuckDB** em todas as
-  camadas de SPP, Citações e Espécimes (**ADR-0013**): lê as planilhas no
+  camadas de SPP, Citações, Espécimes e Inventário do JB (**ADR-0013**): lê as planilhas no
   staging com `read_xlsx(..., all_varchar=true, stop_at_empty=false)`
   (`scripts/staging/xlsx_sheet.py`) e lê/grava no Postgres anexado via `ATTACH`
   (`scripts/db/db_utils.py`); **pandas** restrito ao Canteiro C; **openpyxl**
@@ -49,11 +49,17 @@ base PostgreSQL normalizada e única. Requisitos centrais:
   sem gênero e sem epíteto entram em `occurrence` com `id_species = NULL`
   (`load_arboretum_specimens.py`). N° de registro: lacre azul
   prevalece sobre lacre amarelo. Dimensões: `sector` e `reproductive_status`.
+- **Inventário do JB (Gabriel)**: completo em DuckDB (`stage_arboretum_inventory.py`,
+  `clean_arboretum_inventory.py`, consolidação em `scripts/load/inventory_trees.py` e
+  carga em `load_arboretum_inventory.py`). Junta as três abas (`tabela_campo_coordenadas`,
+  `Atualizada` e `CAP_Coluna`) em uma ocorrência por árvore (`occurrence`,
+  `occurrence_inventory`, `stem_measurement`, `occurrence.coordinates`), grava todas as
+  linhas de origem em `lineage` + `occurrence_lineage` e mantém as pendências do ETL em
+  `review_item` (abrindo, reabrindo e resolvendo sem apagar histórico).
 
 ### Em desenvolvimento / especificado
 
 - **Arboreto — Canteiro C**: pipeline já mapeado estruturalmente no DER e ADRs (`species_status`, `conservation_status` com regra "na" -> código IUCN `NA` via ADR-0005, `phytogeographic_domain`). Os scripts `stage_arboreto_canteiro_c.py` e `clean_arboreto_canteiro_c.py` já existem no repositório (vieram da `main`), faltando o load e a migração para o padrão sem DataFrame.
-- **Inventário do JB (Gabriel)**: staging e clean das três abas (`CAP_Coluna`, `tabela_campo_coordenadas` e `Atualizada`) prontos em DuckDB (`stage_arboretum_inventory.py` e `clean_arboretum_inventory.py`); o esquema (`occurrence.coordinates`, `occurrence_inventory`, `stem_measurement`) e a linhagem já existem, faltando o load.
 
 ### Recebido, integração não iniciada
 
@@ -88,7 +94,7 @@ base PostgreSQL normalizada e única. Requisitos centrais:
 | Troca do pandas pelo DuckDB | ADR-0013 |
 | Esquema explícito, FKs e banco de teste | ADR-0014 |
 | Autor na chave da espécie | ADR-0015 |
-| Inventário do Gabriel, coordenada em `occurrence` e tabelas `occurrence_inventory` e `stem_measurement` | ADR-0016 |
+| Inventário do Gabriel, coordenada em `occurrence`, `occurrence_inventory`, `stem_measurement` e `review_item` | ADR-0016 |
 
 Convenções que não chegam a ser decisão de schema (ficam aqui mesmo):
 
@@ -124,10 +130,10 @@ Convenções que não chegam a ser decisão de schema (ficam aqui mesmo):
    (`load_arboretum_citations.py`), mantenha o guard
    `if id_species is None: continue` **antes** de montar `natural_key` /
    dar append na linha. Já em Espécimes (`load_arboretum_specimens.py`), quando `genus` e `epithet` são ambos `None` (`unidentified`),
-   a ocorrência entra em `occurrence` com `id_species = NULL`.
+   a ocorrência entra em `occurrence` com `id_species = NULL`. No Inventário (`load_arboretum_inventory.py`), árvore morta (`is_dead`) ou sem gênero e sem epíteto (`unidentified`) entra com `id_species = NULL`; se a árvore tem nome e `species_ids.get(species_key)` devolver `None`, o loader levanta `ValueError` em vez de pular a árvore (pular deixaria os vínculos de lineage sem fato).
 
 **Status confirmado contra o código real:** SPP, Arboreto — Citações,
-Arboreto — Espécimes.
+Arboreto — Espécimes, Inventário do JB (Gabriel).
 
 ## 6. Débito técnico conhecido
 
@@ -136,8 +142,7 @@ Os débitos técnicos ativos do projeto estão mapeados no painel de Issues do r
 ## 7. Próximos passos
 
 1. Implementar pipeline de Canteiro C (conforme especificação no DER e dicionário; checklist da seção 5 + validação contra Postgres real).
-2. Lista Completa Sps.
-3. Load do Inventário do JB (Gabriel), percepção sobre polinizadores, mapas
-   táteis do DEGEO.
+2. Atributos da espécie do Inventário, junto com a Lista Completa Sps.
+3. Percepção sobre polinizadores, mapas táteis do DEGEO.
 4. API de consulta.
 5. Fundação pro aplicativo mobile colaborativo (fase futura).
