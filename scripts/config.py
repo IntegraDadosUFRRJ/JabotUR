@@ -258,6 +258,10 @@ TB_BIBLIOGRAPHIC_CITATION_LINEAGE = "bibliographic_citation_lineage"
 TB_OCCURRENCE_INVENTORY = "occurrence_inventory"
 TB_STEM_MEASUREMENT = "stem_measurement"
 TB_REVIEW_ITEM = "review_item"
+# Coluna geography(Point) de occurrence com o ponto da ocorrência; fica fora do upsert_rows (ver scripts/load/coordinates.py)
+OCCURRENCE_COORDINATES_COL = "coordinates"
+# SRID das coordenadas das ocorrências (WGS 84, o do GPS de campo), o mesmo do geography(Point, 4326) do schema.sql
+COORDINATES_SRID = 4326
 
 # === Pendências de revisão (review_item) ===
 # Pendência registrada pela carga; só a carga abre e resolve as suas
