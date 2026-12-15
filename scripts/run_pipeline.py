@@ -6,7 +6,9 @@ from scripts.clean import (
 from scripts.staging import (
     stage_spp_bryophytes, stage_arboretum_citations, stage_arboretum_specimens, stage_arboretum_inventory,
 )
-from scripts.load import load_spp_bryophytes, load_arboretum_citations, load_arboretum_specimens
+from scripts.load import (
+    load_spp_bryophytes, load_arboretum_citations, load_arboretum_specimens, load_arboretum_inventory,
+)
 from scripts.db import db_utils
 from scripts.db.init_postgres import init_postgres
 
@@ -48,6 +50,9 @@ def main() -> None:
 
         print("\n== CLEAN (arboreto - inventário) ==")
         clean_arboretum_inventory.clean_inventory()
+
+        print("\n== LOAD (arboreto - inventário) ==")
+        load_arboretum_inventory.populate_normalized_tables()
     finally:
         # Os engines ficam em cache em db_utils; o pipeline fecha as conexões ao terminar
         db_utils.dispose_connections()

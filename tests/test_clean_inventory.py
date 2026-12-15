@@ -6,6 +6,7 @@ Nenhum teste fixa contagem: as invariantes são staging = clean, linha a linha, 
 
 import contextlib
 import io
+import re
 import unittest
 
 import duckdb
@@ -99,11 +100,14 @@ def _stems_rows():
 def _field_rows():
     return [
         _row(FIELD, 2, number="11", genus="Inga", epithet="vera", latitude="-22.766794", longitude="-43.69431",
-             total_height_m="5,4"),
-        _row(FIELD, 3, number="12", genus="Inga", epithet="vera", latitude="-22,766794", longitude="-43,69431"),
-        _row(FIELD, 4, number="13", genus="Inga", epithet="vera", latitude="abc", longitude="-43.69431"),
+             total_height_m="5,4", registration_number=" 462601 "),
+        _row(FIELD, 3, number="12", genus="Inga", epithet="vera", latitude="-22,766794", longitude="-43,69431",
+             registration_number=""),
+        _row(FIELD, 4, number="13", genus="Inga", epithet="vera", latitude="abc", longitude="-43.69431",
+             registration_number="   "),
         _row(FIELD, 5, number="14", genus="Inga", epithet="vera", total_height_m="5,,4"),
         _row(FIELD, 6, number="15", genus="Inga", epithet="vera", bole_height_m=SERIAL),
+        _row(FIELD, 7, number="16", genus="Inga", epithet="vera", registration_number="0123"),
     ]
 
 
@@ -215,6 +219,27 @@ class RealStagingTests(unittest.TestCase):
                 self.assertNotIn(None, {row["parse_status"] for row in out})
                 self.assertNotIn(None, {row["needs_review"] for row in out})
 
+    def test_field_registration_number_is_the_staged_text(self):
+        # Toda árvore da tabela_campo tem lacre só com dígitos, e o clean só tira os espaços
+        # das pontas do lacre do staging (a igualdade com a planilha é testada no staging)
+        con = duckdb.connect()
+        try:
+            con.execute("LOAD excel")
+            con.execute(f"CREATE TABLE {config.DUCKDB_STAGING_ALIAS} AS {stage_arboretum_inventory.field_query()}")
+            staged = {
+                tuple(str(value) for value in row[:-1]): (row[-1] or "").strip() or None
+                for row in con.execute(
+                    f"SELECT {', '.join(_LINEAGE)}, registration_number FROM {config.DUCKDB_STAGING_ALIAS}"
+                ).fetchall()
+            }
+            out = _clean(con, FIELD)
+        finally:
+            con.close()
+        cleaned = {tuple(str(row[col]) for col in _LINEAGE): row["registration_number"] for row in out}
+        self.assertTrue(cleaned)
+        self.assertEqual(cleaned, staged)
+        self.assertEqual([v for v in cleaned.values() if v is None or not re.fullmatch(r"\d+", v)], [])
+
 
 class MeasureFormatTests(unittest.TestCase):
     def setUp(self):
@@ -273,6 +298,25 @@ class MeasureFormatTests(unittest.TestCase):
         self.assertTrue(row["needs_review"])
 
 
+class RegistrationNumberTests(unittest.TestCase):
+    """O lacre da tabela_campo só passa pelo trim: fica texto, com zero à esquerda, e não
+    vai para o needs_review."""
+
+    def setUp(self):
+        self.field = _by_row(_transform_rows(FIELD, _field_rows()))
+
+    def test_registration_number_is_trimmed_text(self):
+        self.assertEqual(self.field["2"]["registration_number"], "462601")
+        self.assertEqual(self.field["7"]["registration_number"], "0123")
+
+    def test_empty_registration_number_is_null(self):
+        self.assertIsNone(self.field["3"]["registration_number"])
+        self.assertIsNone(self.field["4"]["registration_number"])
+
+    def test_registration_number_does_not_flag_the_row(self):
+        self.assertEqual([self.field[key]["needs_review"] for key in ("2", "3", "7")], [False, False, False])
+
+
 class NameAndStatusTests(unittest.TestCase):
     def setUp(self):
         self.stems = _by_row(_transform_rows(STEMS, _stems_rows()))
@@ -287,6 +331,20 @@ class NameAndStatusTests(unittest.TestCase):
     def test_infraspecific_in_epithet_column(self):
         row = self.stems["5"]
         self.assertEqual((row["genus"], row["epithet"], row["infraspecific"]), ("Anadenanthera", "colubrina", "var. cebil"))
+
+    def test_morphospecies_name_goes_to_epithet(self):
+        # Como em Citações e Espécimes: sem gênero, com o nome normalizado no epíteto, para
+        # a carga criar a espécie com o sufixo de origem (ADR-0003)
+        for sheet in (STEMS, FIELD, UPDATED):
+            with self.subTest(sheet=sheet.clean_table):
+                row = _by_row(_transform_rows(sheet, [
+                    _row(sheet, 2, number="80", family="Fabaceae", genus="Morfo-Espécie", epithet="1"),
+                ]))["2"]
+                self.assertEqual(row["parse_status"], config.PARSE_STATUS_MORPHOSPECIES)
+                self.assertIsNone(row["genus"])
+                self.assertIsNotNone(row["name_normalized"])
+                self.assertEqual(row["epithet"], row["name_normalized"])
+                self.assertFalse(row["needs_review"])
 
     def test_dead_tree_has_no_species_and_needs_no_review(self):
         for row in (self.stems["3"], self.updated["4"], self.updated["5"]):

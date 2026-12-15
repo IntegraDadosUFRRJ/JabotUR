@@ -58,6 +58,7 @@ As sinalizações ocorrem na camada clean por meio das colunas de controle:
 
 **Impacto no código existente:**
 - Afeta `transforms/scientific_name.py`, `clean_arboretum_citations.py`, `clean_arboretum_specimens.py`, `clean_arboretum_inventory.py`, `load/taxonomy.py`, `load_arboretum_citations.py` e `load_arboretum_specimens.py`.
+- *(Nota de revisão, 12/12/2026)* Também afeta `load_arboretum_inventory.py` (morfo-espécie recebe sufixo `[aba#linha]` via `NON_RECONCILING_PARSE_STATUSES` e `unparseable` sem gênero e sem epíteto entra em `occurrence` com `id_species = NULL`).
 
 ## Referências
 

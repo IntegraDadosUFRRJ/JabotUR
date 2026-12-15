@@ -78,6 +78,15 @@ class FieldSheetTests(InventorySheetChecks, unittest.TestCase):
     def query(self) -> str:
         return stage_arboretum_inventory.field_query()
 
+    def test_every_data_row_has_a_digit_only_registration_number(self):
+        # A igualdade com o texto da planilha vem do test_rows_and_source_row_match_openpyxl;
+        # aqui, toda árvore da aba tem lacre e ele não virou número ('462601.0') no caminho
+        con = duckdb.connect()
+        con.execute("LOAD excel")
+        values = [row[0] for row in con.execute(f"SELECT registration_number FROM ({self.query()})").fetchall()]
+        self.assertTrue(values)
+        self.assertEqual([v for v in values if v is None or not re.fullmatch(r"\d+", v)], [])
+
 
 _plain_as_text = test_staging_duckdb._as_text
 

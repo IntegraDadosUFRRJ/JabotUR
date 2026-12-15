@@ -196,6 +196,35 @@ CREATE TABLE IF NOT EXISTS bibliographic_citation (
     FOREIGN KEY (id_species) REFERENCES species (id)
 );
 
+-- Pendências de revisão de um registro: as do ETL (a carga abre e resolve) e as cadastradas
+-- por uma pessoa (manual). "Precisa de revisão" é ter pendência aberta; nada é apagado
+CREATE TABLE IF NOT EXISTS review_item (
+    id bigint PRIMARY KEY,
+    id_occurrence bigint,
+    id_bibliographic_citation bigint,
+    -- Código do motivo na pendência do ETL; texto livre na manual
+    reason text NOT NULL,
+    note text,
+    source text NOT NULL,
+    status text NOT NULL,
+    -- Cada pendência é de exatamente um registro
+    CHECK (num_nonnulls(id_occurrence, id_bibliographic_citation) = 1),
+    CHECK (source IN ('etl', 'manual')),
+    CHECK (status IN ('open', 'resolved')),
+    FOREIGN KEY (id_occurrence) REFERENCES occurrence (id),
+    FOREIGN KEY (id_bibliographic_citation) REFERENCES bibliographic_citation (id)
+);
+
+-- Uma pendência do ETL por registro e motivo: a segunda rodada reabre a mesma linha em vez
+-- de criar outra. As manuais ficam de fora, podem repetir o texto
+CREATE UNIQUE INDEX IF NOT EXISTS review_item_uniq_etl_occurrence
+ON review_item (id_occurrence, reason)
+WHERE source = 'etl';
+
+CREATE UNIQUE INDEX IF NOT EXISTS review_item_uniq_etl_citation
+ON review_item (id_bibliographic_citation, reason)
+WHERE source = 'etl';
+
 -- Pontes fato -> linhagem (sem id; PK composta). Um fato pode vir de várias linhas
 -- da planilha, mas cada linha aponta para no máximo um fato: daí o índice único em id_lineage
 CREATE TABLE IF NOT EXISTS occurrence_lineage (

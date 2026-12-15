@@ -15,6 +15,8 @@ A Atualizada tem um fuste por linha e o Número só na primeira linha de cada á
 linhas seguintes entram como vieram, sem Número, porque o fill-down é do clean. Os blocos
 sem cabeçalho à direita da coluna L não entram: só as colunas do column_map são lidas.
 Latitude, longitude e as medidas ficam como texto, do jeito que vieram; a conversão é do clean.
+O lacre da tabela_campo_coordenadas (registration_number) também fica como texto: o
+Inventário não segue a regra do lacre azul dos Espécimes.
 Célula em formato de data chega como o número serial do Excel, em texto.
 """
 

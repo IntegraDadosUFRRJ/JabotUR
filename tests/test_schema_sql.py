@@ -52,6 +52,29 @@ class SchemaSqlTest(unittest.TestCase):
             "PRIMARY KEY (id_occurrence, stem_number)", self.tables[config.TB_STEM_MEASUREMENT]
         )
 
+    def test_review_item_literals_match_config(self):
+        # O SQL não lê o config.py: o CHECK e os índices repetem os valores, e este teste
+        # impede que os dois divirjam
+        body = self.tables[config.TB_REVIEW_ITEM]
+        self.assertIn(
+            f"CHECK (source IN ('{config.REVIEW_ITEM_SOURCE_ETL}', '{config.REVIEW_ITEM_SOURCE_MANUAL}'))",
+            body,
+        )
+        self.assertIn(
+            f"CHECK (status IN ('{config.REVIEW_ITEM_STATUS_OPEN}', '{config.REVIEW_ITEM_STATUS_RESOLVED}'))",
+            body,
+        )
+        partial_indexes = re.findall(
+            rf"ON {config.TB_REVIEW_ITEM} \((\w+), reason\)\nWHERE source = '(\w+)';", self.sql
+        )
+        self.assertEqual(
+            [
+                ("id_occurrence", config.REVIEW_ITEM_SOURCE_ETL),
+                ("id_bibliographic_citation", config.REVIEW_ITEM_SOURCE_ETL),
+            ],
+            partial_indexes,
+        )
+
     def test_every_create_is_if_not_exists(self):
         # sem IF NOT EXISTS a segunda execução do init_postgres quebra
         code = re.sub(r"--[^\n]*", "", self.sql)

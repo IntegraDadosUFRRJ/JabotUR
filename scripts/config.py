@@ -128,6 +128,7 @@ ARBORETUM_INVENTORY_FIELD_COLUMN_MAP = {
     "DAP (cm)": "dbh_cm",
     "Hc (m)": "bole_height_m",
     "Ht (m)": "total_height_m",
+    "Lacre completo (TCC)": "registration_number",
 }
 
 # Um fuste por linha: o Número só aparece na primeira linha de cada árvore
@@ -184,6 +185,42 @@ MEASUREMENT_STATUS_EXCEL_DATE_SERIAL = "excel_date_serial"
 # a partir deste valor é serial, porque não é altura de árvore nem em metros nem em centímetros
 ARBORETUM_INVENTORY_HEIGHT_EXCEL_SERIAL_MIN = 10000
 
+# === Inventário: consolidação da árvore a partir das três abas ===
+
+# Motivos de revisão da árvore consolidada: juntos no campo review_reason que a consolidação
+# devolve (não é coluna; separados por ARBORETUM_INVENTORY_REVIEW_REASON_SEPARATOR), e cada
+# um vira uma pendência em review_item
+# Linha casada num par (Número, Ponto GPS) repetido, desempatada pela ordem ou pelo CAP
+ARBORETUM_INVENTORY_REVIEW_AMBIGUOUS_PAIR = "ambiguous_pair"
+# Par repetido em que o CAP não confirmou nem a ordem nem a inversão: ficou a ordem
+ARBORETUM_INVENTORY_REVIEW_UNCONFIRMED_PAIR = "unconfirmed_pair"
+# Uma aba diz que a árvore está morta e outra, com a mesma chave, diz que está viva
+ARBORETUM_INVENTORY_REVIEW_DEAD_LIVE_CONFLICT = "dead_live_conflict"
+# As abas não concordam no nome, ou a CAP_Coluna diverge das outras duas
+ARBORETUM_INVENTORY_REVIEW_SPECIES_DIVERGENCE = "species_divergence"
+# Alturas diferentes entre Atualizada e tabela_campo, ou num fuste extra
+ARBORETUM_INVENTORY_REVIEW_HEIGHT_DIVERGENCE = "height_divergence"
+# Flor ou fruto diferentes entre tabela_campo e Atualizada
+ARBORETUM_INVENTORY_REVIEW_FLOWER_FRUIT_DIVERGENCE = "flower_fruit_divergence"
+# O lacre da árvore aparece em mais de uma linha da tabela_campo
+ARBORETUM_INVENTORY_REVIEW_REPEATED_SEAL = "repeated_seal"
+# O par latitude/longitude da árvore aparece em mais de uma linha da tabela_campo
+ARBORETUM_INVENTORY_REVIEW_REPEATED_COORDINATES = "repeated_coordinates"
+# Árvore viva que só existe nas abas sem coordenada (sem par na tabela_campo)
+ARBORETUM_INVENTORY_REVIEW_ONLY_WITHOUT_COORDINATES = "only_without_coordinates"
+# Alguma linha de origem usada na árvore veio do clean com needs_review
+ARBORETUM_INVENTORY_REVIEW_CLEAN_NEEDS_REVIEW = "clean_needs_review"
+# Separa os motivos no review_reason
+ARBORETUM_INVENTORY_REVIEW_REASON_SEPARATOR = ";"
+# Motivo de log da linha da CAP_Coluna que não casa com nenhuma árvore
+ARBORETUM_INVENTORY_LOG_UNPAIRED = "unpaired_row"
+# Diferença máxima, em cm, para dois CAPs confirmarem o casamento de linhas de abas diferentes
+ARBORETUM_INVENTORY_GBH_TOLERANCE_CM = 0.05
+# Marca de presença em Flor e Fruto, comparada com lower(trim()): vira verdadeiro
+ARBORETUM_INVENTORY_PRESENCE_MARKER = "x"
+# Árvore morta é registro histórico de observação, não espécime vivo (Darwin Core basisOfRecord)
+ARBORETUM_INVENTORY_DEAD_TREE_BASIS_OF_RECORD = "HumanObservation"
+
 # Colunas de linhagem que o staging grava em toda fonte
 SOURCE_FILE_COL = "_source_file"
 SOURCE_SHEET_COL = "_source_sheet"
@@ -220,6 +257,21 @@ TB_OCCURRENCE_LINEAGE = "occurrence_lineage"
 TB_BIBLIOGRAPHIC_CITATION_LINEAGE = "bibliographic_citation_lineage"
 TB_OCCURRENCE_INVENTORY = "occurrence_inventory"
 TB_STEM_MEASUREMENT = "stem_measurement"
+TB_REVIEW_ITEM = "review_item"
+# Coluna geography(Point) de occurrence com o ponto da ocorrência; fica fora do upsert_rows (ver scripts/load/coordinates.py)
+OCCURRENCE_COORDINATES_COL = "coordinates"
+# SRID das coordenadas das ocorrências (WGS 84, o do GPS de campo), o mesmo do geography(Point, 4326) do schema.sql
+COORDINATES_SRID = 4326
+
+# === Pendências de revisão (review_item) ===
+# Pendência registrada pela carga; só a carga abre e resolve as suas
+REVIEW_ITEM_SOURCE_ETL = "etl"
+# Pendência cadastrada por uma pessoa; a carga nunca lê nem altera
+REVIEW_ITEM_SOURCE_MANUAL = "manual"
+# Pendência que ainda pede revisão
+REVIEW_ITEM_STATUS_OPEN = "open"
+# Pendência que deixou de valer; a linha fica, como histórico
+REVIEW_ITEM_STATUS_RESOLVED = "resolved"
 
 # === Constantes de negócio usadas na etapa clean ===
 
@@ -269,7 +321,8 @@ PLOT_COORDINATES = {
 # Briófitas coletadas e herborizadas (Darwin Core basisOfRecord)
 SPP_BASIS_OF_RECORD = "PreservedSpecimen"
 
-# São as árvores vivas do arboreto, não material herborizado como o SPP
+# São as árvores vivas do arboreto, não material herborizado como o SPP;
+# vale também para as árvores vivas do Inventário
 ARBORETUM_SPECIMENS_BASIS_OF_RECORD = "LivingSpecimen"
 
 # Sufixo de origem do epíteto que não reconcilia entre fontes (ADR-0003); entra na chave

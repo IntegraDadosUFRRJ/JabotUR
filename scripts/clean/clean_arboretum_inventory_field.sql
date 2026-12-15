@@ -2,6 +2,8 @@
 -- clean_arboretum_inventory.py com str.format. Uma linha por árvore, com coordenadas e as
 -- medidas que o cabeçalho da aba traz com unidade (gbh_cm, dbh_cm, bole_height_m, total_height_m).
 -- Latitude e longitude viram número pela mesma macro das medidas; não há geometria aqui.
+-- O lacre (registration_number) só passa pelo trim: o formato fica o da planilha, sem a
+-- regra do lacre azul dos Espécimes, e o clean não o valida, por isso ele não entra no needs_review.
 --
 -- Resumo da query (CTEs encadeadas, cada passo lê só o anterior):
 --   numbered:   numera as linhas do staging (rn) na ordem da planilha;
@@ -12,6 +14,9 @@
 --   SELECT final: árvore morta fica sem família e sem nada que o parser tirou do nome
 --               (gênero, epíteto, infraespecífico, autor, qualificador e nome normalizado: o
 --               marcador não é nome; name_raw guarda o Gênero + Epíteto que o parser recebeu);
+--               morfo-espécie usa o nome normalizado como epíteto, como em Citações e
+--               Espécimes (o parser não tira gênero nem epíteto dela, e sem os dois a carga
+--               não criaria espécie);
 --               needs_review para status de nome fora da lista aceita ou medida/coordenada que não virou número.
 --
 -- Placeholders: os mesmos de clean_arboretum_inventory_stems.sql.
@@ -38,7 +43,8 @@ normalized AS (
         {measure}(gbh_cm, NULL) AS gbh_cm,
         {measure}(dbh_cm, NULL) AS dbh_cm,
         {measure}(bole_height_m, {height_serial_min}) AS bole_height_m,
-        {measure}(total_height_m, {height_serial_min}) AS total_height_m
+        {measure}(total_height_m, {height_serial_min}) AS total_height_m,
+        nullif(trim(registration_number), '') AS registration_number
     FROM numbered
 ),
 parsed AS (
@@ -73,7 +79,11 @@ SELECT
     number,
     CASE WHEN is_dead_tree THEN NULL ELSE family_input END AS family,
     CASE WHEN is_dead_tree THEN NULL ELSE name.genus END AS genus,
-    CASE WHEN is_dead_tree THEN NULL ELSE name.epithet END AS epithet,
+    CASE
+        WHEN is_dead_tree THEN NULL
+        WHEN parse_status = {status_morphospecies} THEN name.name_normalized
+        ELSE name.epithet
+    END AS epithet,
     CASE WHEN is_dead_tree THEN NULL ELSE name.infraspecific END AS infraspecific,
     CASE WHEN is_dead_tree THEN NULL ELSE name.author END AS author,
     CASE WHEN is_dead_tree THEN NULL ELSE name.identification_qualifier END AS identification_qualifier,
@@ -90,6 +100,7 @@ SELECT
     dbh_cm.value AS dbh_cm,
     bole_height_m.value AS bole_height_m,
     total_height_m.value AS total_height_m,
+    registration_number,
     measurement_status,
     coalesce(parse_status NOT IN ({accepted_statuses}), TRUE)
         OR measurement_status <> {status_measurement_ok} AS needs_review

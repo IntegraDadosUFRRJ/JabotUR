@@ -99,7 +99,7 @@ reais:
   Mattos"`, "cf"/"aff" entre gênero e epíteto, indicando identificação
   não confirmada
 
-Ver `JabotUR_DER.md` (nota em `species`) pra decisão de produto
+Ver **ADR-0003** e `JabotUR_DER.md` (nota em `species`) pra decisão de produto
 sobre como cada um desses casos é registrado hoje.
 
 ### 2.3 Arboreto — Lista Completa (SPS)
@@ -118,7 +118,7 @@ sobre como cada um desses casos é registrado hoje.
 
 ### 2.4 Arboreto — Espécimes
 
-> **Nota sobre Extração e Linhas Ocultas:** O `read_xlsx` do DuckDB (`scripts/staging/xlsx_sheet.py`) lê todas as linhas da aba que tenham dado nas colunas mapeadas, inclusive linhas ocultas no Excel (se houver), gravando em `stg_arboretum_specimens` e `cln_arboretum_specimens`. Quando faltam dados botânicos ou há placeholders (ex.: "Cássia Rosa", "sem identificação"), as linhas recebem `needs_review = True` na camada clean e entram em `occurrence` com `id_species = NULL` durante o load (`scripts/load/load_arboretum_specimens.py`, linhas 80–90).
+> **Nota sobre Extração e Linhas Ocultas:** O `read_xlsx` do DuckDB (`scripts/staging/xlsx_sheet.py`) lê todas as linhas da aba que tenham dado nas colunas mapeadas, inclusive linhas ocultas no Excel (se houver), gravando em `stg_arboretum_specimens` e `cln_arboretum_specimens`. Quando faltam dados botânicos ou há placeholders (ex.: "Cássia Rosa", "sem identificação"), as linhas recebem `needs_review = True` na camada clean e entram em `occurrence` com `id_species = NULL` durante o load (`scripts/load/load_arboretum_specimens.py`).
 
 | Coluna | Regra |
 |---|---|
@@ -171,12 +171,50 @@ por aba, com ordem explícita), com `needs_review = False` e
 citação. Linha vazia cuja quantidade não bate com a soma continua
 `unparseable` (`needs_review = True`).
 
+### 2.7 Arboreto — Inventário do JB (Gabriel)
+
+O inventário (`data/arboretum_inventory.xlsx`) entra por três abas independentes no staging (`stage_arboretum_inventory.py`) e no clean (`clean_arboretum_inventory.py`, com um `.sql` por aba mais `clean_arboretum_inventory_measures.sql`):
+
+- **`tabela_campo_coordenadas`** (`stg/cln_arboretum_inventory_field`): uma linha por árvore, com `Lacre completo (TCC)`, coordenadas WGS84 e medidas do primeiro fuste.
+- **`Atualizada`** (`stg/cln_arboretum_inventory_updated`): um fuste por linha; a linha principal traz `Número` e nome, e os fustes extras (`extra_stem`) vêm logo abaixo sem `Número` nem nome; termina com linha de totais marcada por soma de controle na coluna `Observação` (`total_row`, ADR-0012).
+- **`CAP_Coluna`** (`stg/cln_arboretum_inventory_stems`): uma linha por árvore com até oito CAPs lado a lado (`gbh..gbh_7`); na consolidação entra só para conferir o nome científico e registrar linhagem, sem criar árvore.
+
+**Clean:** junta `Gênero` e `Epíteto` em `name_raw` e passa pelo mesmo parser de 2.2 (`transforms/scientific_name.py`); `Nome Científico` não é mapeado. Árvores marcadas como `"morta"` recebem `parse_status = "dead_tree"` e ficam sem família nem campos de nome. Medidas e coordenadas passam pela macro de conversão (`measurement_status`: `ok`, `invalid_number` ou `excel_date_serial` para inteiros a partir de `10000` em alturas). Qualquer status de nome fora da lista aceita ou `measurement_status <> 'ok'` liga `needs_review = True`. O lacre só passa por `trim`, sem a regra do lacre azul.
+
+**Consolidação e pareamento (`scripts/load/inventory_trees.py`):**
+
+1. Cada linha de `tabela_campo_coordenadas` vira uma árvore; cada linha principal de `Atualizada` sem par em `tabela_campo_coordenadas` vira uma árvore só de `Atualizada` (sem lacre nem coordenada). Fustes `extra_stem` de `Atualizada` se ligam à linha principal anterior.
+2. O pareamento entre abas usa a chave `(Número, Ponto-GPS)`. Chave com `NULL` nunca casa. Quando a chave é única nos dois lados, o casamento é direto. Quando a chave se repete, o par casa pela ordem de aparição confirmada pelo CAP (tolerância de `0.05` cm em `ARBORETUM_INVENTORY_GBH_TOLERANCE_CM`), invertendo se só a inversão bater, e mantendo a ordem com pendência (`unconfirmed_pair`) quando o CAP não confirma ou os dois lados têm quantidades diferentes.
+3. `CAP_Coluna` casa com as árvores já montadas pela mesma regra, mas nunca cria árvore.
+4. Árvore morta nunca se junta a árvore viva, mesmo quando `(Número, Ponto-GPS)` coincide: ficam separadas e recebem pendência `dead_live_conflict`.
+
+**Precedência dos campos na árvore consolidada:**
+
+| Campo | Regra de precedência |
+|---|---|
+| Espécie (`family`, `genus`, `epithet`, `infraspecific`, `author`, `identification_qualifier`) | vence o `name_normalized` em que duas abas concordam; sem acordo, vence `Atualizada` (`Atualizada > tabela_campo > CAP_Coluna`). Divergência abre `species_divergence` |
+| Alturas (`bole_height_m`, `total_height_m`) | linha principal de `Atualizada` > `tabela_campo_coordenadas` > primeiro `extra_stem` com valor. Divergência entre abas ou em fuste extra abre `height_divergence` |
+| Flor e Fruto (`flower`, `fruit`) | `tabela_campo_coordenadas` > `Atualizada`; apenas `X`/`x` vira `TRUE` (vazio vira `NULL`). Divergência abre `flower_fruit_divergence` |
+| Fustes (`stem_measurement`) | `Atualizada` (principal + `extra_stem`) quando há par; senão o fuste 1 de `tabela_campo_coordenadas` |
+| Lacre e coordenadas | exclusivos de `tabela_campo_coordenadas` (árvore morta fica sem coordenada); lacre ou coordenada repetidos abrem `repeated_seal` / `repeated_coordinates` |
+| `gps_point` | `tabela_campo_coordenadas`, ou `Atualizada` nas árvores só de `Atualizada` |
+
+**Carga e pendências (`scripts/load/load_arboretum_inventory.py`):** grava uma `occurrence` por árvore (`LivingSpecimen` para viva, `HumanObservation` com `id_species = NULL` para morta), `occurrence_inventory`, `stem_measurement`, `occurrence.coordinates` (PostGIS WGS84 via `coordinates.py`) e todas as linhas de origem usadas na árvore em `lineage` + `occurrence_lineage` (N:1). Cada motivo acumulado na árvore vira uma linha `source = 'etl'` em `review_item`: a carga abre motivos novos, reabre motivos resolvidos que voltaram e marca como `resolved` motivos que sumiram da árvore, sem apagar histórico nem tocar em pendências `manual` ou de outras fontes (lista completa dos códigos em `data_dictionary.md`).
+
+**O que fica fora da carga:**
+
+- Saem só no log da carga (não entram em `occurrence` nem em `lineage`): linhas `total_row` da `Atualizada`, fuste `extra_stem` sem linha principal anterior, e linhas de `CAP_Coluna` sem par (`unpaired_row`) ou em conflito morta x viva (`dead_live_conflict`).
+- Colunas fora das tabelas finais: `Observação` da `Atualizada` (contador usado só na soma de controle da `total_row`), `DAP (cm)` (calculável do CAP, fica só no clean) e `Popular` (fica para o PR de atributos da espécie).
+- Abas fora do pipeline: `coordenadas_geográficas` (waypoints não casam com as árvores, polígono não é limite confirmado do JB e datas aguardam confirmação, ADR-0016), resumos, cópias e abas de atributos da espécie.
+
+A carga supõe o banco recriado a partir do `schema.sql`; com a planilha alterada num banco já carregado, CAP e coordenadas não são regravados e uma mudança de pareamento faz a carga parar com erro. Isso se resolve com as migrations, depois do Inventário.
+
 
 ---
 
 ## 3. Pendências
 
-- Inventário do JB (Gabriel): a seção completa entra ao final do load; a aba `coordenadas_geográficas` fica fora do pipeline por enquanto (os waypoints não casam com as árvores, o polígono não é o limite confirmado do JB e as datas aguardam confirmação — ADR-0016).
+- Inventário do JB (Gabriel): a aba `coordenadas_geográficas` fica fora do pipeline por enquanto (os waypoints não casam com as árvores, o polígono não é o limite confirmado do JB e as datas aguardam confirmação, ADR-0016), e o nome popular (`Popular`) entra no PR de atributos da espécie.
 - Canteiro C (já tem `stage_arboreto_canteiro_c.py` e `clean_arboreto_canteiro_c.py` em `scripts/`, faltando o load) e Lista Completa (Sps) do arboreto (ainda não iniciada).
 - Limpador de nomes: ainda não integrado.
   Ponto de encaixe já definido: pré-processamento antes de
