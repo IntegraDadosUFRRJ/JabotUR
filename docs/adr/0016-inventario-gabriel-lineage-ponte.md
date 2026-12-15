@@ -1,7 +1,7 @@
 # ADR-0016 — Integração do inventário do Gabriel, tabela ponte de lineage e `origin_sheet`
 
-**Data:** 03/12/2026
-**Status:** Proposto
+**Data:** 03/12/2026 (aprovado em 15/12/2026)
+**Status:** Aprovado
 **Autor(es):** Davidson
 **Relação com outras decisões:** Altera o ADR-0011 (tira `id_lineage` dos fatos e cria a tabela `lineage` com pontes) e a forma física da chave de origem nos ADRs 0001 e 0007; alinha a regra de `origin_sheet` entre ADR-0007, DER, `schema.sql` e ADR-0011.
 
@@ -68,6 +68,3 @@ Cada árvore viva do inventário vira um registro em `occurrence` (`basis_of_rec
 
 - Issue/PR relacionado: #26 (staging do Inventário) e #27 (clean do Inventário).
 - Documentação e ADRs afetados: `docs/der/JabotUR_DER.md`, `docs/panorama_tecnico_jabotur.md`, `docs/processos_de_etl.md`, `docs/data_dictionary.md`, ADR-0001, ADR-0007 e ADR-0011.
-
----
-_Ao aprovar, mover status para "Aprovado"_
