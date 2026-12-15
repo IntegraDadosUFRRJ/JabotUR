@@ -30,6 +30,9 @@ POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "postgres")
 
 # Nome do banco Postgres anexado ao DuckDB (ATTACH ... AS <alias>)
 DUCKDB_POSTGRES_ALIAS = "pg"
+# Schema do Postgres com as tabelas do pipeline, como o DuckDB o enxerga dentro do alias;
+# fixo, sem os.getenv: o schema.sql e o init_postgres não trocam de schema
+POSTGRES_SCHEMA = "public"
 # Espera máxima por lock na conexão do DuckDB com o Postgres: um lock preso vira erro
 POSTGRES_LOCK_TIMEOUT = "30s"
 
@@ -212,6 +215,11 @@ TB_BIBLIOGRAPHIC_CITATION = "bibliographic_citation"
 TB_SECTOR = "sector"
 TB_REPRODUCTIVE_STATUS = "reproductive_status"
 TB_OCCURRENCE_ARBORETUM = "occurrence_arboretum"
+TB_LINEAGE = "lineage"
+TB_OCCURRENCE_LINEAGE = "occurrence_lineage"
+TB_BIBLIOGRAPHIC_CITATION_LINEAGE = "bibliographic_citation_lineage"
+TB_OCCURRENCE_INVENTORY = "occurrence_inventory"
+TB_STEM_MEASUREMENT = "stem_measurement"
 
 # === Constantes de negócio usadas na etapa clean ===
 
@@ -263,6 +271,10 @@ SPP_BASIS_OF_RECORD = "PreservedSpecimen"
 
 # São as árvores vivas do arboreto, não material herborizado como o SPP
 ARBORETUM_SPECIMENS_BASIS_OF_RECORD = "LivingSpecimen"
+
+# Sufixo de origem do epíteto que não reconcilia entre fontes (ADR-0003); entra na chave
+# da espécie, então mudar um caractere muda as espécies gravadas
+ORIGIN_SUFFIX_FORMAT = " [{sheet}#{row}]"
  
 
 # Canteiro C 

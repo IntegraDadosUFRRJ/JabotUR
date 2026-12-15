@@ -77,6 +77,8 @@ mapeadas (`WHERE coalesce(...) IS NOT NULL`).
 
 ## 5. Como rodar localmente
 
+> **PostgreSQL:** exige o pacote **PostGIS** instalado no servidor, um usuário (`POSTGRES_USER`) com permissão para criar a extensão e banco recriado do zero se for anterior ao ADR-0016. Ver `CONTRIBUTING.md` §2 para os detalhes.
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate

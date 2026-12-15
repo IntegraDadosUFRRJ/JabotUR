@@ -2,7 +2,7 @@
 
 import scripts.config as config
 from scripts.db import db_utils
-from scripts.load import taxonomy
+from scripts.load import lineage, taxonomy
 import scripts.transforms.phylum as phylum_t
 import scripts.transforms.epithet as epithet_t
 import scripts.transforms.substrate as substrate_t
@@ -96,14 +96,18 @@ def build_remark(con, rows: list[dict]):
 
 
 def build_occurrence(con, rows: list[dict], species_ids: dict, life_form_ids: dict, identification_status_ids: dict, plot_ids: dict):
-    existing_keys_to_id = {
-        (row["origin_file"], row["origin_row"]): row["id"]
-        for row in _load_existing_rows(con, config.TB_OCCURRENCE)
-    }
-    next_id = (max(existing_keys_to_id.values()) + 1) if existing_keys_to_id else 1
+    # A origem do SPP não tem aba: (arquivo, None, linha) nunca casa com a de Espécimes,
+    # que divide a occurrence; o próximo id vem da occurrence inteira
+    existing_keys_to_id = lineage.fact_ids_by_origin(
+        lineage.load_lineage_ids(con),
+        lineage.load_fact_ids_by_lineage(con, config.TB_OCCURRENCE_LINEAGE, "id_occurrence"),
+    )
+    existing_ids = [row["id"] for row in _load_existing_rows(con, config.TB_OCCURRENCE)]
+    next_id = (max(existing_ids) + 1) if existing_ids else 1
 
     occurrence_rows = []
     satellite_rows = []
+    links = []
     for index, row in enumerate(rows):
         # SPP sempre passa infraspecific=None
         species_key = (
@@ -120,7 +124,7 @@ def build_occurrence(con, rows: list[dict], species_ids: dict, life_form_ids: di
             )
             continue
 
-        natural_key = (row["source_file"], row["source_row"])
+        natural_key = lineage.origin_key(row["source_file"], None, row["source_row"])
         if natural_key in existing_keys_to_id:
             occurrence_id = existing_keys_to_id[natural_key]
         else:
@@ -138,11 +142,10 @@ def build_occurrence(con, rows: list[dict], species_ids: dict, life_form_ids: di
                 "id": occurrence_id,
                 "id_species": id_species,
                 "basis_of_record": config.SPP_BASIS_OF_RECORD,
-                "origin_file": row["source_file"],
-                "origin_row": row["source_row"],
                 "identification_qualifier": row["identification_qualifier"],
             }
         )
+        links.append((natural_key, occurrence_id))
         satellite_rows.append(
             {
                 "id": occurrence_id,
@@ -152,17 +155,17 @@ def build_occurrence(con, rows: list[dict], species_ids: dict, life_form_ids: di
                 "sample": int(sample) if sample is not None else None,
             }
         )
-    return occurrence_rows, satellite_rows
+    return occurrence_rows, satellite_rows, links
 
 
-def build_bridges(rows: list[dict], occurrence_rows: list[dict], substrate_ids: dict, remark_ids: dict):
-    occurrence_id_by_key = {(row["origin_file"], row["origin_row"]): row["id"] for row in occurrence_rows}
+def build_bridges(rows: list[dict], links: list[tuple], substrate_ids: dict, remark_ids: dict):
+    occurrence_id_by_key = dict(links)
 
     # Pares como chaves de dict: o repetido some e fica a ordem da primeira ocorrência
     subs_pairs = {}
     obs_pairs = {}
     for row in rows:
-        id_occurrence = occurrence_id_by_key.get((row["source_file"], row["source_row"]))
+        id_occurrence = occurrence_id_by_key.get(lineage.origin_key(row["source_file"], None, row["source_row"]))
         if id_occurrence is None:
             continue
         for name in row["substrate_list"]:
@@ -195,12 +198,16 @@ def populate_normalized_tables() -> None:
         substrate_dim, substrate_ids = build_substrate(con, rows)
         remark_dim, remark_ids = build_remark(con, rows)
 
-        occurrence_rows, occurrence_bryophyte_rows = build_occurrence(
+        occurrence_rows, occurrence_bryophyte_rows, links = build_occurrence(
             con, rows, species_ids, life_form_ids, identification_status_ids, plot_ids
         )
         occurrence_substrate_rows, occurrence_remark_rows = build_bridges(
-            rows, occurrence_rows, substrate_ids, remark_ids
+            rows, links, substrate_ids, remark_ids
         )
+        lineage_rows, lineage_ids = lineage.build_lineage_rows(
+            lineage.load_lineage_ids(con), [key for key, _ in links]
+        )
+        occurrence_lineage_rows = lineage.build_bridge_rows("id_occurrence", links, lineage_ids)
 
         # A ordem respeita as chaves estrangeiras: o Postgres as confere a cada comando
         upsert_tables = {
@@ -214,6 +221,7 @@ def populate_normalized_tables() -> None:
             config.TB_IDENTIFICATION_STATUS: identification_status_dim,
             config.TB_SUBSTRATE: substrate_dim,
             config.TB_REMARK: remark_dim,
+            config.TB_LINEAGE: lineage_rows,
             config.TB_OCCURRENCE: occurrence_rows,
             config.TB_OCCURRENCE_BRYOPHYTE: occurrence_bryophyte_rows,
         }
@@ -229,6 +237,10 @@ def populate_normalized_tables() -> None:
             con, config.TB_OCCURRENCE_REMARK, occurrence_remark_rows, ["id_occurrence", "id_remark"]
         )
         written.append((config.TB_OCCURRENCE_REMARK, len(occurrence_remark_rows)))
+        db_utils.insert_ignore_rows(
+            con, config.TB_OCCURRENCE_LINEAGE, occurrence_lineage_rows, ["id_occurrence", "id_lineage"]
+        )
+        written.append((config.TB_OCCURRENCE_LINEAGE, len(occurrence_lineage_rows)))
 
     # Só depois do COMMIT: com erro no meio, nenhuma tabela foi gravada
     for table_name, total in written:

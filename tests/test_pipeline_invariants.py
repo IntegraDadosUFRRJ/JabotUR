@@ -44,6 +44,18 @@ FINAL_TABLES = [
     config.TB_OCCURRENCE_SUBSTRATE,
     config.TB_OCCURRENCE_REMARK,
     config.TB_BIBLIOGRAPHIC_CITATION,
+    config.TB_LINEAGE,
+    config.TB_OCCURRENCE_LINEAGE,
+    config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE,
+    config.TB_OCCURRENCE_INVENTORY,
+    config.TB_STEM_MEASUREMENT,
+]
+
+# Tabelas finais que nenhum load preenche ainda: precisam ficar vazias. A carga do
+# Inventário as tira daqui, e o teste de idempotência passa a exigir linhas nelas
+NOT_LOADED_YET = [
+    config.TB_OCCURRENCE_INVENTORY,
+    config.TB_STEM_MEASUREMENT,
 ]
 
 STAGE_TO_CLEAN = [
@@ -80,10 +92,34 @@ REFERENCES = [
     (config.TB_OCCURRENCE_ARBORETUM, "id_sector", config.TB_SECTOR),
     (config.TB_OCCURRENCE_SUBSTRATE, "id_occurrence", config.TB_OCCURRENCE_BRYOPHYTE),
     (config.TB_OCCURRENCE_SUBSTRATE, "id_substrate", config.TB_SUBSTRATE),
-    (config.TB_OCCURRENCE_REMARK, "id_occurrence", config.TB_OCCURRENCE_BRYOPHYTE),
+    (config.TB_OCCURRENCE_REMARK, "id_occurrence", config.TB_OCCURRENCE),
     (config.TB_OCCURRENCE_REMARK, "id_remark", config.TB_REMARK),
     (config.TB_BIBLIOGRAPHIC_CITATION, "id_species", config.TB_SPECIES),
+    (config.TB_OCCURRENCE_LINEAGE, "id_occurrence", config.TB_OCCURRENCE),
+    (config.TB_OCCURRENCE_LINEAGE, "id_lineage", config.TB_LINEAGE),
+    (config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE, "id_bibliographic_citation", config.TB_BIBLIOGRAPHIC_CITATION),
+    (config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE, "id_lineage", config.TB_LINEAGE),
+    (config.TB_OCCURRENCE_INVENTORY, "id", config.TB_OCCURRENCE),
+    (config.TB_STEM_MEASUREMENT, "id_occurrence", config.TB_OCCURRENCE_INVENTORY),
 ]
+
+# (fato, ponte, coluna do fato na ponte)
+LINEAGE_BRIDGES = [
+    (config.TB_OCCURRENCE, config.TB_OCCURRENCE_LINEAGE, "id_occurrence"),
+    (config.TB_BIBLIOGRAPHIC_CITATION, config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE, "id_bibliographic_citation"),
+]
+
+# Fato com a sua origem: alias f para o fato e l para a linhagem
+OCCURRENCE_WITH_ORIGIN = (
+    f'"{config.TB_OCCURRENCE}" f '
+    f'JOIN "{config.TB_OCCURRENCE_LINEAGE}" b ON b.id_occurrence = f.id '
+    f'JOIN "{config.TB_LINEAGE}" l ON l.id = b.id_lineage'
+)
+CITATION_WITH_ORIGIN = (
+    f'"{config.TB_BIBLIOGRAPHIC_CITATION}" f '
+    f'JOIN "{config.TB_BIBLIOGRAPHIC_CITATION_LINEAGE}" b ON b.id_bibliographic_citation = f.id '
+    f'JOIN "{config.TB_LINEAGE}" l ON l.id = b.id_lineage'
+)
 
 KNOWN_PARSE_STATUSES = {
     PARSE_STATUS_OK,
@@ -223,9 +259,13 @@ class TestPipelineInvariants(unittest.TestCase):
     def test_specimens_clean_equals_loaded(self):
         with self.engine.connect() as conn:
             cln = _scalar(conn, f'SELECT count(*) FROM "{config.CLN_ARBORETUM_SPECIMENS_TABLE}"')
+            # Pela satélite, não pelo basis_of_record: a árvore viva do Inventário também é
+            # LivingSpecimen. Conta as ocorrências com o basis_of_record de Espécimes
             occurrences = _scalar(
                 conn,
-                f'SELECT count(*) FROM "{config.TB_OCCURRENCE}" WHERE basis_of_record = :b',
+                f'SELECT count(*) FROM "{config.TB_OCCURRENCE}" o '
+                f'JOIN "{config.TB_OCCURRENCE_ARBORETUM}" a ON a.id = o.id '
+                f"WHERE o.basis_of_record = :b",
                 b=config.ARBORETUM_SPECIMENS_BASIS_OF_RECORD,
             )
             satellites = _scalar(conn, f'SELECT count(*) FROM "{config.TB_OCCURRENCE_ARBORETUM}"')
@@ -246,6 +286,21 @@ class TestPipelineInvariants(unittest.TestCase):
         self.assertEqual(cln, occurrences)
         self.assertEqual(cln, satellites)
 
+    def test_current_sources_have_no_coordinates(self):
+        # Nenhuma planilha de SPP ou Espécimes traz ponto: coordenada ali seria valor inventado.
+        # A fonte sai da satélite, não do basis_of_record: a árvore viva do Inventário também
+        # é LivingSpecimen e terá ponto
+        with self.engine.connect() as conn:
+            total, with_point = conn.execute(
+                text(
+                    f'SELECT count(*), count(o.coordinates) FROM "{config.TB_OCCURRENCE}" o '
+                    f'WHERE EXISTS (SELECT 1 FROM "{config.TB_OCCURRENCE_BRYOPHYTE}" b WHERE b.id = o.id) '
+                    f'OR EXISTS (SELECT 1 FROM "{config.TB_OCCURRENCE_ARBORETUM}" a WHERE a.id = o.id)'
+                )
+            ).one()
+        self.assertGreater(total, 0)
+        self.assertEqual(with_point, 0)
+
     def test_every_occurrence_has_exactly_one_satellite(self):
         with self.engine.connect() as conn:
             bad = _scalar(
@@ -264,8 +319,11 @@ class TestPipelineInvariants(unittest.TestCase):
     def test_second_run_changes_no_final_table(self):
         for table in FINAL_TABLES:
             with self.subTest(table=table):
-                # Tabela vazia daria md5 NULL nas duas rodadas e passaria sem comparar nada
-                self.assertGreater(self.first_snapshot[table][0], 0)
+                if table in NOT_LOADED_YET:
+                    self.assertEqual(self.first_snapshot[table][0], 0)
+                else:
+                    # Tabela vazia daria md5 NULL nas duas rodadas e passaria sem comparar nada
+                    self.assertGreater(self.first_snapshot[table][0], 0)
                 self.assertEqual(self.first_snapshot[table], self.second_snapshot[table])
 
     def test_second_run_keeps_layer_counts(self):
@@ -311,41 +369,109 @@ class TestPipelineInvariants(unittest.TestCase):
     def test_origin_is_unique(self):
         # ADR-0007: a origem identifica a linha da planilha
         with self.engine.connect() as conn:
-            for table in (config.TB_OCCURRENCE, config.TB_BIBLIOGRAPHIC_CITATION):
-                with self.subTest(table=table):
-                    duplicates = _scalar(
-                        conn,
-                        f'SELECT count(*) FROM (SELECT 1 FROM "{table}" '
-                        f"GROUP BY origin_file, COALESCE(origin_sheet, ''), origin_row "
-                        f"HAVING count(*) > 1) d",
-                    )
-                    self.assertEqual(duplicates, 0)
-
-    def test_citation_origin_sheet_is_not_null(self):
-        # ADR-0007: em citações a aba faz parte da origem. Não há índice único em
-        # bibliographic_citation, e o COALESCE acima esconderia a aba perdida
-        with self.engine.connect() as conn:
-            without_sheet = _scalar(
+            duplicates = _scalar(
                 conn,
-                f'SELECT count(*) FROM "{config.TB_BIBLIOGRAPHIC_CITATION}" WHERE origin_sheet IS NULL',
+                f'SELECT count(*) FROM (SELECT 1 FROM "{config.TB_LINEAGE}" '
+                f"GROUP BY origin_file, COALESCE(origin_sheet, ''), origin_row "
+                f"HAVING count(*) > 1) d",
             )
-        self.assertEqual(without_sheet, 0)
+        self.assertEqual(duplicates, 0)
+
+    def test_current_sources_have_one_lineage_per_fact(self):
+        # SPP, Espécimes e Citações são 1:1 (uma linha da planilha por fato); o Inventário
+        # vai ligar várias linhas a um fato, por isso o filtro por fonte. A fonte sai da
+        # satélite: a árvore viva do Inventário também é LivingSpecimen
+        current_sources = {
+            config.TB_OCCURRENCE: (
+                f'(EXISTS (SELECT 1 FROM "{config.TB_OCCURRENCE_BRYOPHYTE}" s WHERE s.id = f.id) '
+                f'OR EXISTS (SELECT 1 FROM "{config.TB_OCCURRENCE_ARBORETUM}" s WHERE s.id = f.id))',
+                {},
+            ),
+            config.TB_BIBLIOGRAPHIC_CITATION: ("TRUE", {}),
+        }
+        with self.engine.connect() as conn:
+            for fact, bridge, column in LINEAGE_BRIDGES:
+                where, params = current_sources[fact]
+                with self.subTest(fact=fact):
+                    facts = _scalar(conn, f'SELECT count(*) FROM "{fact}" f WHERE {where}', **params)
+                    not_one = _scalar(
+                        conn,
+                        f'SELECT count(*) FROM "{fact}" f WHERE {where} AND '
+                        f'(SELECT count(*) FROM "{bridge}" b WHERE b."{column}" = f.id) <> 1',
+                        **params,
+                    )
+                    self.assertGreater(facts, 0)
+                    self.assertEqual(not_one, 0)
+
+    def test_every_fact_has_lineage(self):
+        with self.engine.connect() as conn:
+            for fact, bridge, column in LINEAGE_BRIDGES:
+                with self.subTest(fact=fact):
+                    without = _scalar(
+                        conn,
+                        f'SELECT count(*) FROM "{fact}" f '
+                        f'WHERE NOT EXISTS (SELECT 1 FROM "{bridge}" b WHERE b."{column}" = f.id)',
+                    )
+                    self.assertEqual(without, 0)
+
+    def test_every_lineage_is_in_exactly_one_bridge(self):
+        # Nenhuma origem solta, e nenhuma ligada a dois fatos
+        in_bridges = " + ".join(
+            f'(SELECT count(*) FROM "{bridge}" b WHERE b.id_lineage = l.id)'
+            for _, bridge, _ in LINEAGE_BRIDGES
+        )
+        with self.engine.connect() as conn:
+            total = _scalar(conn, f'SELECT count(*) FROM "{config.TB_LINEAGE}"')
+            not_one = _scalar(
+                conn, f'SELECT count(*) FROM "{config.TB_LINEAGE}" l WHERE {in_bridges} <> 1'
+            )
+        self.assertGreater(total, 0)
+        self.assertEqual(not_one, 0)
+
+    def test_multisheet_origin_sheet_is_not_null(self):
+        # ADR-0007: em Citações e Espécimes a aba faz parte da origem. O banco aceita aba
+        # NULL (é a do SPP), e o COALESCE da unicidade esconderia a aba perdida
+        with self.engine.connect() as conn:
+            for name, sql, params in (
+                (config.TB_BIBLIOGRAPHIC_CITATION, f"SELECT count(*) FROM {CITATION_WITH_ORIGIN}", {}),
+                (
+                    config.ARBORETUM_SPECIMENS_BASIS_OF_RECORD,
+                    f"SELECT count(*) FROM {OCCURRENCE_WITH_ORIGIN} WHERE f.basis_of_record = :b",
+                    {"b": config.ARBORETUM_SPECIMENS_BASIS_OF_RECORD},
+                ),
+            ):
+                with self.subTest(source=name):
+                    linked = _scalar(conn, sql, **params)
+                    without_sheet = _scalar(
+                        conn,
+                        sql + (" AND" if params else " WHERE") + " l.origin_sheet IS NULL",
+                        **params,
+                    )
+                    self.assertGreater(linked, 0)
+                    self.assertEqual(without_sheet, 0)
 
     def test_spp_origin_is_file_and_row(self):
         # O SPP não grava aba: a origem dele é só (arquivo, linha)
         with self.engine.connect() as conn:
+            # sem SPP ligado à ponte as duas contagens abaixo dariam 0 e passariam
+            linked = _scalar(
+                conn,
+                f"SELECT count(*) FROM {OCCURRENCE_WITH_ORIGIN} WHERE f.basis_of_record = :b",
+                b=config.SPP_BASIS_OF_RECORD,
+            )
             with_sheet = _scalar(
                 conn,
-                f'SELECT count(*) FROM "{config.TB_OCCURRENCE}" '
-                f"WHERE basis_of_record = :b AND origin_sheet IS NOT NULL",
+                f"SELECT count(*) FROM {OCCURRENCE_WITH_ORIGIN} "
+                f"WHERE f.basis_of_record = :b AND l.origin_sheet IS NOT NULL",
                 b=config.SPP_BASIS_OF_RECORD,
             )
             duplicates = _scalar(
                 conn,
-                f'SELECT count(*) FROM (SELECT 1 FROM "{config.TB_OCCURRENCE}" WHERE basis_of_record = :b '
-                f"GROUP BY origin_file, origin_row HAVING count(*) > 1) d",
+                f"SELECT count(*) FROM (SELECT 1 FROM {OCCURRENCE_WITH_ORIGIN} WHERE f.basis_of_record = :b "
+                f"GROUP BY l.origin_file, l.origin_row HAVING count(*) > 1) d",
                 b=config.SPP_BASIS_OF_RECORD,
             )
+        self.assertGreater(linked, 0)
         self.assertEqual(with_sheet, 0)
         self.assertEqual(duplicates, 0)
 
@@ -495,9 +621,9 @@ class TestPipelineInvariants(unittest.TestCase):
             loaded = set(
                 conn.execute(
                     text(
-                        f'SELECT origin_file, origin_row::bigint, identification_qualifier '
-                        f'FROM "{config.TB_OCCURRENCE}" '
-                        f"WHERE basis_of_record = :b AND identification_qualifier IS NOT NULL"
+                        f"SELECT l.origin_file, l.origin_row::bigint, f.identification_qualifier "
+                        f"FROM {OCCURRENCE_WITH_ORIGIN} "
+                        f"WHERE f.basis_of_record = :b AND f.identification_qualifier IS NOT NULL"
                     ),
                     {"b": config.SPP_BASIS_OF_RECORD},
                 ).all()
@@ -518,8 +644,8 @@ class TestPipelineInvariants(unittest.TestCase):
             loaded = set(
                 conn.execute(
                     text(
-                        f'SELECT origin_file, origin_sheet, origin_row::bigint FROM "{config.TB_OCCURRENCE}" '
-                        f"WHERE id_species IS NULL"
+                        f"SELECT l.origin_file, l.origin_sheet, l.origin_row::bigint FROM {OCCURRENCE_WITH_ORIGIN} "
+                        f"WHERE f.id_species IS NULL"
                     )
                 ).all()
             )

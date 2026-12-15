@@ -25,6 +25,8 @@ Adotado o padrão super-tipo/sub-tipo: `occurrence` (tabela base, com
 `occurrence_bryophyte` e `occurrence_arboretum`, cada uma só com o que é
 exclusivo daquela fonte.
 
+*(Nota de revisão, 07/12/2026)* `origin_file`, `origin_sheet` e `origin_row` saíram de `occurrence` e foram para a tabela `lineage`, ligada pela ponte `occurrence_lineage` (ADR-0016). Pelo mesmo ADR, `occurrence` ganhou `coordinates` (`geography(Point, 4326)`) e uma terceira satélite, `occurrence_inventory`.
+
 ## Alternativas consideradas
 
 | Alternativa | Motivo da rejeição |

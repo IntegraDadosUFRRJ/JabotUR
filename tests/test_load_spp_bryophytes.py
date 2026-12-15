@@ -59,7 +59,7 @@ class PrepareQualifierTest(unittest.TestCase):
             species_dim, species_ids = taxonomy.build_species_rows(
                 con, rows, genus_by_name, author_ids, genus_dim
             )
-            occurrence_rows, _ = load_spp_bryophytes.build_occurrence(
+            occurrence_rows, _, _ = load_spp_bryophytes.build_occurrence(
                 con, rows, species_ids, {}, {1: 1}, {"1": 1}
             )
         self.assertEqual([row["epithet"] for row in species_dim], ["indica"])

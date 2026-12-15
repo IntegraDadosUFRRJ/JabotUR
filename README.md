@@ -75,6 +75,7 @@ Comece pelo [ONBOARDING.md](docs/ONBOARDING.md); ele indica a ordem de leitura d
 | Arboreto: citações bibliográficas | Integrada |
 | Arboreto: espécimes | Integrada |
 | Arboreto: Canteiro C | Em desenvolvimento |
+| Inventário do JB (Gabriel) | Em desenvolvimento |
 
 ## Help
 

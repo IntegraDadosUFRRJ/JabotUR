@@ -176,6 +176,7 @@ citação. Linha vazia cuja quantidade não bate com a soma continua
 
 ## 3. Pendências
 
+- Inventário do JB (Gabriel): a seção completa entra ao final do load; a aba `coordenadas_geográficas` fica fora do pipeline por enquanto (os waypoints não casam com as árvores, o polígono não é o limite confirmado do JB e as datas aguardam confirmação — ADR-0016).
 - Canteiro C (já tem `stage_arboreto_canteiro_c.py` e `clean_arboreto_canteiro_c.py` em `scripts/`, faltando o load) e Lista Completa (Sps) do arboreto (ainda não iniciada).
 - Limpador de nomes: ainda não integrado.
   Ponto de encaixe já definido: pré-processamento antes de

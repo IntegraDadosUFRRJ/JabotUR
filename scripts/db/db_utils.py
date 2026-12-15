@@ -160,15 +160,18 @@ def postgres_duckdb() -> Iterator[duckdb.DuckDBPyConnection]:
 
 
 def _qualified_table(table_name: str) -> str:
-    return f"{config.DUCKDB_POSTGRES_ALIAS}.public.{_quote_identifier(table_name)}"
+    return (
+        f"{config.DUCKDB_POSTGRES_ALIAS}.{_quote_identifier(config.POSTGRES_SCHEMA)}."
+        f"{_quote_identifier(table_name)}"
+    )
 
 
 def _column_types(con: duckdb.DuckDBPyConnection, table_name: str) -> dict[str, str]:
     rows = con.execute(
         "SELECT column_name, data_type FROM duckdb_columns() "
-        "WHERE database_name = ? AND schema_name = 'public' AND table_name = ? "
+        "WHERE database_name = ? AND schema_name = ? AND table_name = ? "
         "ORDER BY column_index",
-        [config.DUCKDB_POSTGRES_ALIAS, table_name],
+        [config.DUCKDB_POSTGRES_ALIAS, config.POSTGRES_SCHEMA, table_name],
     ).fetchall()
     return dict(rows)
 

@@ -22,7 +22,14 @@ em todas, indica "derivação" de outro táxon.
 | Exemplo bruto | `O. albidum` (autor em coluna separada) | `Astronium urundeuva (M.Allemão) Engl.` |
 | Identificador normalizado (ADR-0010) | `epithet` | `species_raw` antes do parsing (no Inventário do arboreto, `name_raw`, montado a partir de Gênero e Epíteto separados) |
 
-**Tipos no banco (`scripts/db/schema.sql`) e `id_species` nulo:** nas tabelas finais, identificadores (`id`), chaves estrangeiras (`id_*`), `sample`, `quantity` e `origin_row` são `bigint`; textos são `text`; `height_m` é `double precision`. Em `occurrence`, a coluna `id_species` aceita `NULL` para registrar ocorrências de Espécimes sem identificação botânica (`load_arboretum_specimens.py`) e, futuramente, árvores mortas do Inventário.
+**Tipos no banco (`scripts/db/schema.sql`), linhagem e `id_species` nulo:** nas tabelas finais, identificadores (`id`), chaves estrangeiras (`id_*`), `sample`, `quantity`, `origin_row` e `stem_number` são `bigint`; textos são `text`; `height_m`, `bole_height_m`, `total_height_m` e `gbh_cm` são `double precision`; `flower` e `fruit` são `boolean`; `occurrence.coordinates` é `geography(Point, 4326)` (PostGIS WGS84, aceita `NULL`, com índice GiST `occurrence_coordinates_gist`).
+
+- **Fatos e linhagem (`ADR-0011` / `ADR-0016`):** `occurrence` e `bibliographic_citation` não guardam mais `origin_file`, `origin_sheet` nem `origin_row`. A origem fica na tabela `lineage` (`id`, `origin_file NOT NULL`, `origin_sheet` aceitando `NULL`, `origin_row NOT NULL`, com índices únicos parciais `lineage_uniq_with_sheet` e `lineage_uniq_without_sheet`), ligada aos fatos pelas pontes `occurrence_lineage` e `bibliographic_citation_lineage` (PK composta e `UNIQUE (id_lineage)`).
+- **`occurrence_remark` vs `occurrence_substrate`:** `occurrence_remark.id_occurrence` agora aponta para `occurrence (id)`, permitindo observações em qualquer fonte; `occurrence_substrate.id_occurrence` continua apontando para `occurrence_bryophyte (id)`.
+- **Tabelas do Inventário (já no `schema.sql`, preenchidas na carga do Inventário):**
+  - `occurrence_inventory` (1:1 com `occurrence`): `id` (PK/FK -> `occurrence`), `registration_number`, `gps_point`, `flower`, `fruit`, `bole_height_m`, `total_height_m`.
+  - `stem_measurement` (1:N com `occurrence_inventory`): `id_occurrence` (FK -> `occurrence_inventory`), `stem_number`, `gbh_cm`, com PK composta `(id_occurrence, stem_number)`.
+- **`id_species` nulo, `needs_review` e árvores mortas (estado atual):** hoje, `occurrence.id_species = NULL` é gravado apenas por Espécimes (`load_arboretum_specimens.py`) para ocorrências sem gênero e sem epíteto. No clean do Inventário (`clean_arboretum_inventory.py`), árvores mortas recebem `parse_status = 'dead_tree'` e linhas com problemas de nome ou medida recebem `needs_review = True`; a carga das árvores mortas e a revisão final das regras de `needs_review` entram na etapa seguinte (carga do Inventário).
 
 ## 2. Colunas por fonte (nome original -> coluna normalizada)
 
